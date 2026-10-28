@@ -1,0 +1,512 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="百炼模型测试台"
+  description="文本、图片、视频、语音四类百炼模型的异步测试台。任务落在服务端，可以同时生成多个，离开页面后再回来看结果。"
+  mainClass="p-6 pt-10 w-full max-w-[1100px]"
+>
+  <div class="mb-4">
+    <h1 class="text-2xl font-bold">百炼模型测试台</h1>
+    <p class="mt-1 text-sm opacity-70">
+      提交后立刻返回。视频可以转很久，页面关掉再打开，任务还在。可以同时挂多个。
+      图片可以带参考图，也可以专门改图；视频可以文生、用首帧图生，或用多张参考图生成。
+      API Key 只在服务端。旧的
+      <a class="link" href="/demos/video-gen">视频页</a>、
+      <a class="link" href="/demos/image-gen">文生图页</a>
+      仍可用。
+    </p>
+  </div>
+
+  <div class="grid items-start gap-4 lg:grid-cols-[380px_1fr]">
+    <form id="studio-form" class="flex flex-col gap-3 rounded-box border border-base-300 bg-base-200 p-4">
+      <div class="flex flex-wrap gap-2" id="kind-bar" role="tablist"></div>
+
+      <label class="form-control">
+        <span class="label-text font-semibold">模型</span>
+        <select id="model-select" class="select select-bordered select-sm mt-1 w-full"></select>
+        <span id="model-blurb" class="mt-1 text-xs opacity-60"></span>
+      </label>
+
+      <label class="form-control">
+        <span class="label-text font-semibold" id="prompt-label">内容</span>
+        <textarea id="prompt" class="textarea textarea-bordered mt-1 w-full" rows="5" required></textarea>
+      </label>
+
+      <div id="media" class="flex flex-col gap-3"></div>
+      <div id="params" class="flex flex-col gap-3"></div>
+      <p id="watermark-note" class="hidden text-xs opacity-60"></p>
+
+      <button id="submit" class="btn btn-primary btn-sm" type="submit">加入队列</button>
+      <p id="form-status" class="min-h-4 text-xs opacity-70" role="status"></p>
+    </form>
+
+    <section class="flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold">任务</h2>
+        <button id="refresh" class="btn btn-ghost btn-xs" type="button">刷新</button>
+      </div>
+      <p class="text-xs opacity-60">删除只去掉本地记录和已下载文件，已经提交到百炼的任务停不掉。</p>
+      <div id="jobs" class="flex max-h-[78vh] flex-col gap-3 overflow-auto pr-1"></div>
+    </section>
+  </div>
+</BaseLayout>
+
+<script>
+  const FORM_KEY = "bailian-studio-v1";
+  const kindBar = document.getElementById("kind-bar");
+  const modelSelect = document.getElementById("model-select");
+  const modelBlurb = document.getElementById("model-blurb");
+  const promptEl = document.getElementById("prompt");
+  const mediaEl = document.getElementById("media");
+  const paramsEl = document.getElementById("params");
+  const watermarkNote = document.getElementById("watermark-note");
+  const form = document.getElementById("studio-form");
+  const submitBtn = document.getElementById("submit");
+  const formStatus = document.getElementById("form-status");
+  const jobsEl = document.getElementById("jobs");
+
+  const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+  const IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/bmp"];
+
+  let catalog = { kinds: [], models: [] };
+  let jobs = [];
+  let kind = "text";
+  let pollTimer = 0;
+  /** @type {Map<string, string[]>} */
+  let pendingFiles = new Map();
+
+  function modelsOf(nextKind) {
+    return catalog.models.filter((model) => model.kind === nextKind);
+  }
+
+  function currentModel() {
+    return modelsOf(kind).find((model) => model.id === modelSelect.value) || modelsOf(kind)[0];
+  }
+
+  function field(spec) {
+    const wrap = document.createElement("label");
+    wrap.className = "form-control";
+    const title = document.createElement("span");
+    title.className = "label-text text-sm";
+    title.textContent = spec.label;
+    wrap.append(title);
+
+    let input;
+    if (spec.type === "select") {
+      input = document.createElement("select");
+      input.className = "select select-bordered select-sm mt-1 w-full";
+      for (const option of spec.options) {
+        const node = document.createElement("option");
+        node.value = option.value;
+        node.textContent = option.label;
+        if (option.value === spec.default) node.selected = true;
+        input.append(node);
+      }
+    } else if (spec.type === "boolean") {
+      input = document.createElement("input");
+      input.type = "checkbox";
+      input.className = "toggle toggle-sm mt-1";
+      input.checked = spec.default === true;
+    } else if (spec.type === "text") {
+      input = document.createElement("textarea");
+      input.className = "textarea textarea-bordered textarea-sm mt-1 w-full";
+      input.rows = 2;
+      if (spec.maxLength) input.maxLength = spec.maxLength;
+    } else {
+      input = document.createElement("input");
+      input.type = "number";
+      input.className = "input input-bordered input-sm mt-1 w-full";
+      if (spec.min != null) input.min = String(spec.min);
+      if (spec.max != null) input.max = String(spec.max);
+      if (spec.step != null) input.step = String(spec.step);
+      if (spec.default != null) input.value = String(spec.default);
+      if (spec.optional) input.placeholder = "默认";
+    }
+    input.dataset.param = spec.key;
+    wrap.append(input);
+    if (spec.help) {
+      const help = document.createElement("span");
+      help.className = "mt-1 text-xs opacity-60";
+      help.textContent = spec.help;
+      wrap.append(help);
+    }
+    return wrap;
+  }
+
+  function isAllowedImage(file) {
+    const type = (file.type || "").toLowerCase();
+    if (IMAGE_TYPES.includes(type)) return true;
+    return /\.(jpe?g|png|webp|bmp)$/i.test(file.name || "");
+  }
+
+  function readFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("读取图片失败"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderSlotPreviews(slot, host) {
+    host.replaceChildren();
+    for (const url of pendingFiles.get(slot.key) || []) {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = slot.label;
+      img.className = "h-16 w-16 rounded-box bg-base-100 object-cover";
+      host.append(img);
+    }
+  }
+
+  function renderMedia() {
+    const model = currentModel();
+    pendingFiles = new Map();
+    mediaEl.replaceChildren();
+    for (const slot of model?.media || []) {
+      pendingFiles.set(slot.key, []);
+      const wrap = document.createElement("label");
+      wrap.className = "form-control";
+      const title = document.createElement("span");
+      title.className = "label-text text-sm";
+      title.textContent = slot.min > 0 ? `${slot.label}（必填）` : slot.label;
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/jpeg,image/png,image/webp,image/bmp";
+      input.multiple = slot.max > 1;
+      input.className = "file-input file-input-bordered file-input-sm mt-1 w-full";
+      input.dataset.media = slot.key;
+      const previews = document.createElement("div");
+      previews.className = "mt-2 flex flex-wrap gap-2";
+      input.addEventListener("change", async () => {
+        const picked = [...(input.files || [])].slice(0, slot.max);
+        const urls = [];
+        for (const file of picked) {
+          if (!isAllowedImage(file)) {
+            formStatus.textContent = `${slot.label}必须是 JPG、PNG、WebP 或 BMP`;
+            input.value = "";
+            pendingFiles.set(slot.key, []);
+            renderSlotPreviews(slot, previews);
+            return;
+          }
+          if (file.size > MAX_IMAGE_BYTES) {
+            formStatus.textContent = `${slot.label}单张不能超过 6MB`;
+            input.value = "";
+            pendingFiles.set(slot.key, []);
+            renderSlotPreviews(slot, previews);
+            return;
+          }
+          urls.push(await readFile(file));
+        }
+        pendingFiles.set(slot.key, urls);
+        renderSlotPreviews(slot, previews);
+        if (picked.length) formStatus.textContent = "";
+      });
+      wrap.append(title, input);
+      if (slot.help) {
+        const help = document.createElement("span");
+        help.className = "mt-1 text-xs opacity-60";
+        help.textContent = slot.help;
+        wrap.append(help);
+      }
+      wrap.append(previews);
+      mediaEl.append(wrap);
+    }
+  }
+
+  function renderParams() {
+    const model = currentModel();
+    paramsEl.replaceChildren();
+    renderMedia();
+    if (!model) return;
+    modelBlurb.textContent = model.blurb || "";
+    const kindMeta = catalog.kinds.find((item) => item.id === kind);
+    promptEl.placeholder = kindMeta?.placeholder || "";
+    for (const spec of model.params) paramsEl.append(field(spec));
+    const hasWatermark = model.params.some((spec) => spec.key === "watermark");
+    watermarkNote.classList.toggle("hidden", hasWatermark);
+    watermarkNote.textContent = hasWatermark ? "" : "这个模型没有水印参数。";
+  }
+
+  function renderModels() {
+    modelSelect.replaceChildren();
+    for (const model of modelsOf(kind)) {
+      const option = document.createElement("option");
+      option.value = model.id;
+      option.textContent = model.recommended ? `${model.label}（推荐）` : model.label;
+      modelSelect.append(option);
+    }
+    const saved = loadForm();
+    const preferred = saved.kind === kind ? saved.model : "";
+    const fallback = modelsOf(kind).find((model) => model.recommended)?.id || modelsOf(kind)[0]?.id;
+    modelSelect.value = modelsOf(kind).some((model) => model.id === preferred) ? preferred : fallback;
+    renderParams();
+  }
+
+  function renderKinds() {
+    kindBar.replaceChildren();
+    for (const item of catalog.kinds) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `btn btn-sm ${item.id === kind ? "btn-primary" : "btn-ghost"}`;
+      button.textContent = item.label;
+      button.addEventListener("click", () => {
+        kind = item.id;
+        renderKinds();
+        renderModels();
+        saveForm();
+      });
+      kindBar.append(button);
+    }
+  }
+
+  function missingMedia(model) {
+    for (const slot of model?.media || []) {
+      const count = (pendingFiles.get(slot.key) || []).length;
+      if (count < slot.min) return slot.requiredMessage || `${slot.label}至少需要 ${slot.min} 张`;
+    }
+    return "";
+  }
+
+  function readMedia() {
+    const media = {};
+    for (const [key, urls] of pendingFiles) {
+      if (urls.length) media[key] = urls;
+    }
+    return media;
+  }
+
+  function readParams() {
+    const params = {};
+    const model = currentModel();
+    if (!model) return params;
+    for (const spec of model.params) {
+      const input = paramsEl.querySelector(`[data-param="${spec.key}"]`);
+      if (!input) continue;
+      if (spec.type === "boolean") params[spec.key] = input.checked;
+      else if (spec.type === "number") {
+        if (input.value === "") continue;
+        params[spec.key] = Number(input.value);
+      } else if (input.value.trim()) params[spec.key] = input.value.trim();
+    }
+    return params;
+  }
+
+  function loadForm() {
+    try {
+      return JSON.parse(localStorage.getItem(FORM_KEY) || "{}");
+    } catch {
+      return {};
+    }
+  }
+
+  function saveForm() {
+    localStorage.setItem(
+      FORM_KEY,
+      JSON.stringify({ kind, model: modelSelect.value, prompt: promptEl.value }),
+    );
+  }
+
+  function statusText(job) {
+    if (job.status === "queued") return "排队";
+    if (job.status === "running" && job.phase === "submit") return "提交中";
+    if (job.status === "running") return "生成中";
+    if (job.status === "succeeded") return "完成";
+    return "失败";
+  }
+
+  function statusClass(job) {
+    if (job.status === "succeeded") return "badge-success";
+    if (job.status === "failed") return "badge-error";
+    if (job.status === "running") return "badge-warning";
+    return "badge-ghost";
+  }
+
+  function elapsed(job) {
+    const end = job.status === "succeeded" || job.status === "failed" ? Date.parse(job.updatedAt) : Date.now();
+    const sec = Math.max(0, Math.round((end - Date.parse(job.createdAt)) / 1000));
+    if (sec < 60) return `${sec} 秒`;
+    return `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
+  }
+
+  function paramSummary(job) {
+    const params = job.params || {};
+    const parts = [];
+    if (params.size) parts.push(params.size);
+    if (params.resolution) parts.push(params.resolution);
+    if (params.ratio) parts.push(params.ratio);
+    if (params.duration) parts.push(`${params.duration} 秒`);
+    if (params.voice) parts.push(params.voice);
+    if (typeof params.watermark === "boolean") parts.push(params.watermark ? "有水印" : "无水印");
+    const counts = job.mediaCount || {};
+    if (counts.images) parts.push(`参考图 ${counts.images} 张`);
+    if (counts.lastFrame) parts.push("含尾帧");
+    return parts.join(" · ");
+  }
+
+  function renderPreview(job, host) {
+    if (job.text) {
+      const pre = document.createElement("pre");
+      pre.className = "whitespace-pre-wrap rounded-box bg-base-100 p-3 text-sm";
+      pre.textContent = job.text;
+      host.append(pre);
+    }
+    for (const file of job.files || []) {
+      if (file.mime.startsWith("image/")) {
+        const img = document.createElement("img");
+        img.src = file.url;
+        img.alt = job.prompt;
+        img.className = "max-h-80 rounded-box bg-base-100 object-contain";
+        host.append(img);
+      } else if (file.mime.startsWith("video/")) {
+        const video = document.createElement("video");
+        video.src = file.url;
+        video.controls = true;
+        video.className = "w-full rounded-box bg-black";
+        host.append(video);
+      } else if (file.mime.startsWith("audio/")) {
+        const audio = document.createElement("audio");
+        audio.src = file.url;
+        audio.controls = true;
+        audio.className = "w-full";
+        host.append(audio);
+      }
+    }
+  }
+
+  function renderJobs() {
+    jobsEl.replaceChildren();
+    if (!jobs.length) {
+      const empty = document.createElement("p");
+      empty.className = "rounded-box border border-dashed border-base-300 p-6 text-sm opacity-60";
+      empty.textContent = "还没有任务。提交后可以离开，回来再看。";
+      jobsEl.append(empty);
+      return;
+    }
+    for (const job of jobs) {
+      const card = document.createElement("article");
+      card.className = "rounded-box border border-base-300 bg-base-200 p-3";
+      const head = document.createElement("div");
+      head.className = "flex flex-wrap items-center gap-2";
+      const badge = document.createElement("span");
+      badge.className = `badge badge-sm ${statusClass(job)}`;
+      badge.textContent = statusText(job);
+      const title = document.createElement("span");
+      title.className = "text-sm font-semibold";
+      const kindLabel = catalog.kinds.find((item) => item.id === job.kind)?.label || job.kind;
+      title.textContent = `${kindLabel} · ${job.label}`;
+      const time = document.createElement("span");
+      time.className = "ml-auto text-xs opacity-60";
+      time.textContent = elapsed(job);
+      head.append(badge, title, time);
+
+      const prompt = document.createElement("p");
+      prompt.className = "mt-2 text-sm";
+      prompt.textContent = job.prompt;
+      const meta = document.createElement("p");
+      meta.className = "mt-1 text-xs opacity-60";
+      meta.textContent = paramSummary(job);
+
+      const body = document.createElement("div");
+      body.className = "mt-2 flex flex-col gap-2";
+      if (job.error) {
+        const error = document.createElement("p");
+        error.className = "text-sm text-error";
+        error.textContent = job.error;
+        body.append(error);
+      } else if (job.detail && job.status === "running") {
+        const detail = document.createElement("p");
+        detail.className = "text-xs opacity-60";
+        detail.textContent = `将重试：${job.detail}`;
+        body.append(detail);
+      }
+      renderPreview(job, body);
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn btn-ghost btn-xs mt-2";
+      remove.textContent = "删除";
+      remove.addEventListener("click", () => removeJob(job.id));
+
+      card.append(head, prompt, meta, body, remove);
+      jobsEl.append(card);
+    }
+  }
+
+  async function loadJobs() {
+    clearTimeout(pollTimer);
+    const response = await fetch("/api/demo/studio/jobs");
+    if (!response.ok) return;
+    jobs = (await response.json()).jobs || [];
+    renderJobs();
+    const active = jobs.some((job) => job.status === "queued" || job.status === "running");
+    if (active) pollTimer = setTimeout(loadJobs, 3000);
+  }
+
+  async function removeJob(id) {
+    const response = await fetch(`/api/demo/studio/jobs/${id}`, { method: "DELETE" });
+    if (response.ok) await loadJobs();
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const model = currentModel();
+    if (!model) return;
+    const missing = missingMedia(model);
+    if (missing) {
+      formStatus.textContent = missing;
+      return;
+    }
+    submitBtn.disabled = true;
+    formStatus.textContent = "提交中…";
+    saveForm();
+    try {
+      const response = await fetch("/api/demo/studio/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind,
+          model: model.id,
+          prompt: promptEl.value,
+          params: readParams(),
+          media: readMedia(),
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        formStatus.textContent = payload.message || `提交失败（${response.status}）`;
+        return;
+      }
+      formStatus.textContent = "已加入队列，可以继续提交下一个。";
+      await loadJobs();
+    } catch (error) {
+      formStatus.textContent = error.message || "网络错误";
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  modelSelect.addEventListener("change", () => {
+    renderParams();
+    saveForm();
+  });
+  promptEl.addEventListener("input", saveForm);
+  document.getElementById("refresh").addEventListener("click", () => loadJobs());
+
+  const saved = loadForm();
+  if (saved.prompt) promptEl.value = saved.prompt;
+  if (saved.kind) kind = saved.kind;
+
+  const modelsResponse = await fetch("/api/demo/studio/models");
+  if (!modelsResponse.ok) {
+    formStatus.textContent = "模型列表加载失败。确认 api2 已启动。";
+  } else {
+    catalog = await modelsResponse.json();
+    if (!catalog.kinds.some((item) => item.id === kind)) kind = catalog.kinds[0]?.id || "text";
+    renderKinds();
+    renderModels();
+  }
+  await loadJobs();
+</script>

@@ -11,6 +11,7 @@ import { createGuideRouter } from "./demo/guide-routes.js";
 import { createTtsRouter } from "./demo/tts-routes.js";
 import { createImageRouter } from "./demo/image-routes.js";
 import { createVideoRouter } from "./demo/video-routes.js";
+import { createStudioRouter } from "./demo/studio-routes.js";
 import { createAvatarRouter } from "./avatar/routes.js";
 import { createTencentProxyRouter } from "./demo/tencent-proxy-routes.js";
 
@@ -89,6 +90,7 @@ app.use("/api/demo/guide", createGuideRouter());
 app.use("/api/demo/tts", createTtsRouter());
 app.use("/api/demo/image", express.json({ limit: "30mb" }), createImageRouter());
 app.use("/api/demo/video", express.json({ limit: "30mb" }), createVideoRouter());
+app.use("/api/demo/studio", express.json({ limit: "40mb" }), createStudioRouter());
 app.use("/api/demo/avatar", createAvatarRouter());
 // Harness 依赖 monorepo 的 packages/quality-gates，该包未随 api2 单独部署到生产机。
 // 用动态 import + try/catch 包裹，缺失依赖时优雅降级，避免拖垮整个 api2 进程。
