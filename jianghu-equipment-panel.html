@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-page-node-id="HnnzpYkYLOzPYkW5T8zYYn">
+<head data-page-node-id="ApQXewpvofXl1hti3HT8Gx">
+<meta charset="UTF-8" data-page-node-id="JJO4m2Z4e1K6vYHdgHaDON">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="1JxYLEFdnLZi3gbXECDvPY">
+<title>江湖 · 装备面板</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" data-page-node-id="amUVDvLvbV4njT6sYllvte">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin data-page-node-id="OBU3CQknoHnoS3KIF6BxPI">
+<link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@400;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" data-page-node-id="IPXdJic1RFsYxjNNEYUM9w">
+<style>
+  :root {
+    /* 基础（off-black 带暖灰，非纯黑） */
+    --bg-deep: #0a0a0c;
+    --panel-top: #18150e;
+    --panel-mid: #120f0a;
+    --panel-bottom: #0b0a07;
+    --slot-bg: #0a0907;
+    --slot-bg-deep: #060505;
+
+    /* 做旧金属金 */
+    --gold-dim: #5c4622;
+    --gold-mid: #8a6a3a;
+    --gold-bright: #c9a86a;
+    --gold-edge: #e6d3a0;
+
+    /* 文字 */
+    --text: #e8e2d4;
+    --text-dim: #9a9180;
+    --text-faint: #6b6354;
+
+    /* 稀有度（去饱和） */
+    --r-common: #8e8e88;
+    --r-magic: #5e7fa3;
+    --r-rare: #b8934f;
+    --r-legendary: #b5763f;
+    --r-epic: #8a6a9e;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: "Noto Serif SC", "Songti SC", serif;
+    background: #050506;
+    color: var(--text);
+    overflow: hidden;
+  }
+
+  /* ===== 舞台：左侧氛围 + 右侧装备抽屉 ===== */
+  .stage {
+    display: flex;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  /* 左侧：游戏世界氛围（暗示主界面永远可见） */
+  .world {
+    flex: 1;
+    position: relative;
+    background:
+      radial-gradient(120% 80% at 30% 40%, #1a1712 0%, #0e0d0a 45%, #070707 100%);
+    overflow: hidden;
+  }
+  .world::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(60% 45% at 32% 46%, rgba(182,119,63,0.16) 0%, transparent 70%),
+      radial-gradient(30% 25% at 70% 30%, rgba(94,127,163,0.10) 0%, transparent 70%);
+    filter: blur(2px);
+  }
+  .world-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(138,106,58,0.06) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(138,106,58,0.06) 1px, transparent 1px);
+    background-size: 48px 48px;
+    transform: perspective(500px) rotateX(48deg) translateY(30%);
+    transform-origin: center;
+    mask-image: linear-gradient(to bottom, transparent, rgba(0,0,0,0.6) 60%);
+  }
+  .world-boss {
+    position: absolute;
+    left: 26%; top: 34%;
+    width: 190px; height: 190px;
+    background: radial-gradient(circle at 50% 40%, rgba(30,26,20,0.9), rgba(10,9,8,0.85));
+    border: 1px solid rgba(138,106,58,0.25);
+    border-radius: 50%;
+    box-shadow: 0 0 80px rgba(0,0,0,0.8), inset 0 0 40px rgba(0,0,0,0.6);
+  }
+  .world-label {
+    position: absolute;
+    left: 24px; top: 24px;
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 12px;
+    letter-spacing: 2px;
+    color: var(--text-faint);
+  }
+  .world-hint {
+    position: absolute;
+    left: 50%; bottom: 28px;
+    transform: translateX(-50%);
+    font-size: 12px;
+    letter-spacing: 1px;
+    color: var(--text-faint);
+  }
+
+  /* ===== 右侧装备抽屉（640 宽，贴边） ===== */
+  .drawer {
+    width: 640px;
+    min-width: 640px;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(180deg, var(--panel-top) 0%, var(--panel-mid) 35%, var(--panel-bottom) 100%);
+    border-left: 1px solid var(--gold-mid);
+    box-shadow:
+      -1px 0 0 rgba(0,0,0,0.6),
+      inset 1px 0 0 rgba(230,211,160,0.18),
+      inset 0 0 80px rgba(0,0,0,0.55),
+      -24px 0 60px rgba(0,0,0,0.5);
+    position: relative;
+    overflow: hidden;
+  }
+  /* 暗角 */
+  .drawer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(0,0,0,0.55) 100%);
+  }
+  /* 顶部金属高光线 */
+  .drawer::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--gold-edge), transparent);
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  .drawer-inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 26px 28px 30px;
+    height: 100%;
+    overflow-y: auto;
+  }
+
+  /* ===== 标题栏 ===== */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .header-title {
+    font-family: "Ma Shan Zheng", "Noto Serif SC", serif;
+    font-size: 30px;
+    letter-spacing: 6px;
+    color: var(--gold-bright);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8), 0 0 18px rgba(201,168,106,0.15);
+  }
+  .header-sub {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .header-role {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 13px;
+    color: var(--text-dim);
+  }
+  .header-role b { color: var(--text); font-weight: 600; }
+  .header-lv {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 12px;
+    color: var(--gold-bright);
+    border: 1px solid rgba(201,168,106,0.4);
+    border-radius: 4px;
+    padding: 2px 8px;
+    letter-spacing: 1px;
+  }
+  .close-btn {
+    width: 30px; height: 30px;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--gold-dim);
+    border-radius: 5px;
+    background: linear-gradient(180deg, #1a160f, #0e0c08);
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 16px;
+    transition: all .15s;
+    box-shadow: inset 0 1px 0 rgba(230,211,160,0.12);
+  }
+  .close-btn:hover { color: var(--text); border-color: var(--gold-mid); }
+
+  /* ===== 分隔线 ===== */
+  .divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(201,168,106,0.35), transparent);
+    position: relative;
+  }
+  .divider::after {
+    content: "◆";
+    position: absolute;
+    left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 8px;
+    color: var(--gold-mid);
+    background: var(--panel-mid);
+    padding: 0 8px;
+  }
+
+  /* ===== 装备栏：纸娃娃（立绘 + 10 槽围绕） ===== */
+  .loadout {
+    position: relative;
+    height: 440px;
+    flex-shrink: 0;
+  }
+  /* 中央立绘底座 */
+  .portrait-frame {
+    position: absolute;
+    left: 50%; top: 44px;
+    transform: translateX(-50%);
+    width: 210px; height: 260px;
+    border-radius: 8px;
+    background: radial-gradient(90% 70% at 50% 45%, rgba(30,25,18,0.6), rgba(8,7,5,0.9));
+    border: 1px solid rgba(138,106,58,0.5);
+    box-shadow:
+      inset 0 0 40px rgba(0,0,0,0.8),
+      0 0 0 1px rgba(0,0,0,0.6),
+      0 14px 40px rgba(0,0,0,0.5);
+    overflow: hidden;
+  }
+  .portrait-frame img {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    filter: saturate(0.85) contrast(1.05) brightness(0.92);
+    mask-image: radial-gradient(120% 100% at 50% 40%, rgba(0,0,0,1) 60%, rgba(0,0,0,0) 100%);
+    -webkit-mask-image: radial-gradient(120% 100% at 50% 40%, rgba(0,0,0,1) 60%, rgba(0,0,0,0) 100%);
+  }
+  .portrait-frame::after {
+    content: "";
+    position: absolute; inset: 0;
+    background: radial-gradient(120% 100% at 50% 30%, transparent 50%, rgba(0,0,0,0.65) 100%);
+    pointer-events: none;
+  }
+  .portrait-name {
+    position: absolute;
+    bottom: 8px; left: 0; right: 0;
+    text-align: center;
+    font-family: "Ma Shan Zheng", serif;
+    font-size: 16px;
+    letter-spacing: 2px;
+    color: var(--gold-bright);
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+    z-index: 2;
+  }
+
+  /* 装备槽通用 */
+  .slot {
+    position: absolute;
+    width: 62px; height: 62px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, #0e0c09 0%, var(--slot-bg-deep) 100%);
+    border: 1px solid #3a2d18;
+    box-shadow:
+      inset 0 2px 4px rgba(0,0,0,0.8),
+      inset 0 -1px 2px rgba(255,255,255,0.05),
+      0 1px 0 rgba(255,255,255,0.03);
+    cursor: pointer;
+    transition: transform .12s, box-shadow .12s;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+  }
+  .slot img {
+    width: 84%; height: 84%;
+    object-fit: contain;
+    filter: saturate(0.82) contrast(1.06) drop-shadow(0 2px 2px rgba(0,0,0,0.6));
+  }
+  .slot:hover {
+    transform: translateY(-2px);
+    border-color: var(--gold-bright);
+  }
+  /* 稀有度边框 + 光晕 */
+  .slot.r-legendary {
+    border-color: var(--r-legendary);
+    box-shadow:
+      inset 0 2px 4px rgba(0,0,0,0.8),
+      0 0 7px rgba(181,118,63,0.45),
+      0 0 18px rgba(181,118,63,0.16);
+  }
+  .slot.r-rare {
+    border-color: var(--r-rare);
+    box-shadow:
+      inset 0 2px 4px rgba(0,0,0,0.8),
+      0 0 6px rgba(184,147,79,0.35);
+  }
+  .slot.r-magic {
+    border-color: var(--r-magic);
+    box-shadow:
+      inset 0 2px 4px rgba(0,0,0,0.8),
+      0 0 6px rgba(94,127,163,0.3);
+  }
+  .slot.r-epic {
+    border-color: var(--r-epic);
+    box-shadow:
+      inset 0 2px 4px rgba(0,0,0,0.8),
+      0 0 6px rgba(138,106,158,0.35);
+  }
+  .slot.r-common {
+    border-color: rgba(142,142,136,0.5);
+  }
+  .slot.selected {
+    outline: 2px solid var(--gold-bright);
+    outline-offset: 1px;
+  }
+
+  /* 装备槽位置（纸娃娃围绕立绘） */
+  .slot-helm   { left: 250px; top: 6px; }    /* 头盔 顶部中 */
+  .slot-amulet { left: 428px; top: 6px; }    /* 护符 右上 */
+  .slot-chest  { left: 428px; top: 76px; }   /* 胸甲 */
+  .slot-bracer { left: 428px; top: 146px; }  /* 护腕 */
+  .slot-belt   { left: 428px; top: 216px; }  /* 腰带 */
+  .slot-legs   { left: 428px; top: 286px; }  /* 护腿 */
+  .slot-boots  { left: 428px; top: 356px; }  /* 靴子 */
+  .slot-cape   { left: 250px; top: 340px; }  /* 披风 底部中 */
+  .slot-main   { left: 96px; top: 92px; }    /* 主手剑 左上 */
+  .slot-off    { left: 96px; top: 164px; }   /* 副手盾 左下 */
+
+  /* 部位标签 */
+  .slot-label {
+    position: absolute;
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 10px;
+    color: var(--text-faint);
+    letter-spacing: 1px;
+  }
+  .lb-helm   { left: 258px; top: 70px; }
+  .lb-amulet { left: 436px; top: 70px; }
+  .lb-chest  { left: 436px; top: 140px; }
+  .lb-bracer { left: 436px; top: 210px; }
+  .lb-belt   { left: 436px; top: 280px; }
+  .lb-legs   { left: 436px; top: 350px; }
+  .lb-boots  { left: 436px; top: 420px; }
+  .lb-cape   { left: 258px; top: 404px; }
+  .lb-main   { left: 104px; top: 156px; }
+  .lb-off    { left: 104px; top: 228px; }
+
+  /* ===== 属性行 ===== */
+  .attrs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+  .attr {
+    text-align: center;
+    padding: 12px 6px;
+    background: linear-gradient(180deg, rgba(138,106,58,0.06), rgba(0,0,0,0.2));
+    border: 1px solid rgba(138,106,58,0.22);
+    border-radius: 6px;
+  }
+  .attr-label {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 11px;
+    color: var(--text-faint);
+    letter-spacing: 2px;
+    margin-bottom: 5px;
+  }
+  .attr-value {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--gold-bright);
+  }
+
+  /* ===== 选中装备详情 ===== */
+  .detail {
+    border: 1px solid rgba(181,118,63,0.5);
+    border-radius: 8px;
+    padding: 16px 18px;
+    background: linear-gradient(180deg, rgba(181,118,63,0.06), rgba(0,0,0,0.25));
+    box-shadow: inset 0 0 20px rgba(0,0,0,0.4);
+  }
+  .detail-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .detail-name {
+    font-family: "Ma Shan Zheng", serif;
+    font-size: 22px;
+    letter-spacing: 2px;
+    color: var(--r-legendary);
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+  }
+  .detail-rarity {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 11px;
+    color: var(--r-legendary);
+    border: 1px solid rgba(181,118,63,0.5);
+    padding: 1px 7px;
+    border-radius: 3px;
+    letter-spacing: 2px;
+  }
+  .detail-slot {
+    margin-left: auto;
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 11px;
+    color: var(--text-faint);
+  }
+  .detail-affixes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .affix {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 13px;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .affix::before {
+    content: "◆";
+    font-size: 7px;
+    color: var(--gold-mid);
+  }
+  .affix .val { color: var(--r-magic); font-weight: 500; margin-left: 4px; }
+  .affix .val.boost { color: #4f9e8a; }
+
+  .detail-desc {
+    font-family: "Noto Serif SC", serif;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--text-faint);
+    font-style: italic;
+    margin-bottom: 14px;
+    padding-left: 12px;
+    border-left: 2px solid rgba(138,106,58,0.3);
+  }
+
+  .detail-compare {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 12px;
+    color: var(--text-dim);
+    padding: 8px 12px;
+    background: rgba(0,0,0,0.2);
+    border-radius: 5px;
+    margin-bottom: 14px;
+  }
+  .compare-old { text-decoration: line-through; color: var(--text-faint); }
+  .compare-arrow { color: var(--text-faint); }
+  .compare-new { color: #4f9e8a; font-weight: 600; }
+
+  /* 装备按钮（金属渐变） */
+  .equip-btn {
+    display: block;
+    width: 100%;
+    text-align: center;
+    font-family: "Noto Serif SC", serif;
+    font-size: 15px;
+    letter-spacing: 6px;
+    color: #1a1408;
+    padding: 12px 0;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid var(--gold-edge);
+    background: linear-gradient(135deg,
+      #7a5c2e 0%, #c9a86a 22%, #8a6a3a 45%, #d9b877 68%, #6b5228 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.5),
+      inset 0 -2px 3px rgba(0,0,0,0.4),
+      0 4px 14px rgba(0,0,0,0.5),
+      0 0 18px rgba(201,168,106,0.2);
+    transition: filter .15s, transform .12s;
+  }
+  .equip-btn:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+  }
+  .equip-btn:active { transform: translateY(1px); }
+
+  /* ===== 响应式：窄视口时抽屉占满 ===== */
+  @media (max-width: 900px) {
+    .world { display: none; }
+    .drawer { width: 100%; min-width: 0; border-left: none; }
+    .slot-helm { left: 200px; } .slot-cape { left: 200px; }
+    .slot-amulet, .slot-chest, .slot-bracer, .slot-belt, .slot-legs, .slot-boots { left: 360px; }
+    .lb-helm { left: 208px; } .lb-cape { left: 208px; }
+    .lb-amulet, .lb-chest, .lb-bracer, .lb-belt, .lb-legs, .lb-boots { left: 368px; }
+  }
+</style>
+</head>
+<body data-page-node-id="9ZH5ABCNW0CDWCA7YtCLkT">
+<div class="stage" data-page-node-id="9rWTCGhogu2aDywZATyWEL">
+  <!-- 左侧：游戏世界（主界面永远可见的氛围暗示） -->
+  <div class="world" data-page-node-id="HOhQBuJiWuzcXcMD6OUreR">
+    <div class="world-grid" data-page-node-id="E2FxFTdQ33QtwH91a244cP"></div>
+    <div class="world-boss" data-page-node-id="Bn4sqxyJ18ohdD45pUEGV7"></div>
+    <div class="world-label" data-page-node-id="31HfS6vE0LsCzs5o6HIczh">江 湖 · 血 月 谷</div>
+    <div class="world-hint" data-page-node-id="zj4nlXGNsaqy39NDEWC6Ik">主界面常驻 — 装备为右侧轻交互抽屉</div>
+  </div>
+
+  <!-- 右侧：装备抽屉 -->
+  <div class="drawer" data-page-node-id="kBzZddOI46xpI2IowIdFia">
+    <div class="drawer-inner" data-page-node-id="bz1ULkmVCNUi54bKpC2CRu">
+      <!-- 标题栏 -->
+      <div class="header" data-page-node-id="8ToPgObTrFeUUg5EhWCZoY">
+        <span class="header-title" data-page-node-id="GEJZQyB70xoGC5EYbB7FSP">装 备</span>
+        <div class="header-sub" data-page-node-id="I7bc0tvrQkttskRNeDrEIT">
+          <span class="header-role" data-page-node-id="XFXFgRTcXK2LfwD3OOWRrb"><b data-page-node-id="2OhGAGjQSGEsb48ehk1A47">林 农</b></span>
+          <span class="header-lv" data-page-node-id="IPAwpGwVg2GspaDs2jd5Lg">LV.47</span>
+          <span class="close-btn" data-page-node-id="4T7BpEgWwHHgZC0f410vel">✕</span>
+        </div>
+      </div>
+      <div class="divider" data-page-node-id="AdAUglWNqOavL9PuwKKsKB"></div>
+
+      <!-- 纸娃娃：立绘 + 10 装备槽 -->
+      <div class="loadout" data-page-node-id="Et1hQKyOR7gZBbDpyoFYUl">
+        <div class="portrait-frame" data-page-node-id="a0T8LwX1b0wM7jFjB1qxrH">
+          <img src="generated-images/Full_body_portrait_of_a_Chines_2026-09-11T07-47-22.png" alt="角色立绘" data-page-node-id="PxhN5cmZeHB3pR9IPEwfSb">
+          <div class="portrait-name" data-page-node-id="PP9tQCKgXbXGVIOQWQO9I4">剑 客</div>
+        </div>
+
+        <!-- 装备槽（稀有度配色：橙=传奇 / 金=稀有 / 蓝=魔法 / 紫=史诗 / 灰=普通） -->
+        <div class="slot r-rare slot-helm" title="玄铁战盔 · 稀有" data-page-node-id="bT1PBKqzxraYquGQEf5xFa"><img src="generated-images/Isolated_ancient_Chinese_warri_2026-09-11T07-47-23.png" alt="头盔" data-page-node-id="MTOV4xO495BrlpX88yzZAR"></div>
+        <div class="slot r-legendary slot-amulet" title="龙纹玉佩 · 传奇" data-page-node-id="6ZaFXN7bPZ6JAV3jaxNFP6"><img src="generated-images/Isolated_ancient_Chinese_jade__2026-09-11T07-53-32.png" alt="护符" data-page-node-id="jRcqkemGBcpTNecoDOj3Vy"></div>
+        <div class="slot r-rare slot-chest" title="金鳞重甲 · 稀有" data-page-node-id="8IWt6oqtn5I7s5xrkPEnXj"><img src="generated-images/Isolated_ancient_Chinese_heavy_2026-09-11T07-47-23.png" alt="胸甲" data-page-node-id="jM4Q7Mje0JxJvzrCGVeHwx"></div>
+        <div class="slot r-rare slot-bracer" title="鎏金护腕 · 稀有" data-page-node-id="qRfzSyJbZs8nzU6BtxXsSO"><img src="generated-images/Isolated_ancient_Chinese_brace_2026-09-11T07-47-23.png" alt="护腕" data-page-node-id="IfU4eOFXFJ3OLzkA7L9D5Z"></div>
+        <div class="slot r-magic slot-belt" title="盘龙腰带 · 魔法" data-page-node-id="cilE0khQsMn9cSuW9NdCU8"><img src="generated-images/Isolated_ancient_Chinese_warri_2026-09-11T07-47-26.png" alt="腰带" data-page-node-id="iTVDzB5VJKmtTx8Sr8yxQF"></div>
+        <div class="slot r-epic slot-legs" title="紫绶护腿 · 史诗" data-page-node-id="gx2xtSXTPaYmT8KzLlWViB"><img src="generated-images/Isolated_ancient_Chinese_leg_a_2026-09-11T07-47-24.png" alt="护腿" data-page-node-id="uREwtJAep2iOzgTaJQWL95"></div>
+        <div class="slot r-magic slot-boots" title="踏云战靴 · 魔法" data-page-node-id="xeCSFb6b0cFUkpL8tT8EcM"><img src="generated-images/Isolated_ancient_Chinese_warri_2026-09-11T07-47-48.png" alt="靴子" data-page-node-id="4R4IgaSvITWoD6yNkYsGKX"></div>
+        <div class="slot r-common slot-cape" title="玄色披风 · 普通" data-page-node-id="U68MfxkMwyOv1wKxNe4ezm"><img src="generated-images/Isolated_ancient_Chinese_warri_2026-09-11T07-53-35.png" alt="披风" data-page-node-id="SFuk9XaMIZBHZhEfLPvs1i"></div>
+        <div class="slot r-legendary slot-main selected" title="破军 · 传奇" data-page-node-id="RdQK1Fvm2M05sJoFtYPqgX"><img src="generated-images/Isolated_legendary_Chinese_jia_2026-09-11T07-47-30.png" alt="主手剑" data-page-node-id="CD6o51J2ug95IiF1PVmtje"></div>
+        <div class="slot r-common slot-off" title="铁木盾 · 普通" data-page-node-id="AJ8wNAyWTtc8M5dADuItjB"><img src="generated-images/Isolated_ancient_Chinese_shiel_2026-09-11T07-47-21.png" alt="副手盾" data-page-node-id="Qo2nHoyuFEOgXS7etmaIJc"></div>
+
+        <!-- 部位标签 -->
+        <span class="slot-label lb-helm" data-page-node-id="8FUoMF4QNU8oghafwIFgde">头盔</span>
+        <span class="slot-label lb-amulet" data-page-node-id="TmYbuJnQVua6bT56I6cZGQ">护符</span>
+        <span class="slot-label lb-chest" data-page-node-id="TFynvjAlwoG0IcVPxrDaLl">胸甲</span>
+        <span class="slot-label lb-bracer" data-page-node-id="alAU4C5uL3aDnDBE14BP6e">护腕</span>
+        <span class="slot-label lb-belt" data-page-node-id="OCqDdCQnWCYiyAJkNeETAv">腰带</span>
+        <span class="slot-label lb-legs" data-page-node-id="bqefcA97vDp0lsPeNfZEuE">护腿</span>
+        <span class="slot-label lb-boots" data-page-node-id="7iUpULjVNbfzxOps0SK2Kt">靴子</span>
+        <span class="slot-label lb-cape" data-page-node-id="Zq2GMHuitWe6Lr8m4w54AN">披风</span>
+        <span class="slot-label lb-main" data-page-node-id="UUt67FuT6tnSbGDZybtFqq">主手</span>
+        <span class="slot-label lb-off" data-page-node-id="EHVTby0J6UH75zKj2C5QqX">副手</span>
+      </div>
+
+      <!-- 属性 -->
+      <div class="attrs" data-page-node-id="VdOVcSScUinA5M36t9Hrnw">
+        <div class="attr" data-page-node-id="im2yNE96qjjvn3S01W8njU"><div class="attr-label" data-page-node-id="WxnGM6mbX0RcqGxSCLNkhs">力 道</div><div class="attr-value" data-page-node-id="O3J4muDSNHZ2t5B8PJumjz">284</div></div>
+        <div class="attr" data-page-node-id="BGLwPW95o7zDfG48J8DAmr"><div class="attr-label" data-page-node-id="xl6BzncCoTjIOv7nKZfyGY">身 法</div><div class="attr-value" data-page-node-id="i5m106pNaexH88668R1QvR">176</div></div>
+        <div class="attr" data-page-node-id="q966XTHRUBcKVidluSNbWm"><div class="attr-label" data-page-node-id="9xWMdaSNGQ4Bbxm1f42pRz">体 质</div><div class="attr-value" data-page-node-id="kqTfovGs5SxbxK34CrR3ji">241</div></div>
+        <div class="attr" data-page-node-id="4NhGakpASApUB7JnSJsnqh"><div class="attr-label" data-page-node-id="Xh10YHyyXkKkxHz38UvFqp">根 骨</div><div class="attr-value" data-page-node-id="Ef2EjEGC7HAoW7pUu30DnI">198</div></div>
+      </div>
+
+      <!-- 选中装备详情 -->
+      <div class="detail" data-page-node-id="hDSiFM1YfEH8s4DHQDKRsh">
+        <div class="detail-head" data-page-node-id="AJwMWzC8wv2ESQfeB5AHQX">
+          <span class="detail-name" data-page-node-id="tVlmQjyZFeAImIhnrSGBGF">破 军</span>
+          <span class="detail-rarity" data-page-node-id="JKkz2WSol2OxlyTNckk5Sj">传 奇</span>
+          <span class="detail-slot" data-page-node-id="qPV03n04S28EOGToniDtBb">主手 · 剑</span>
+        </div>
+        <div class="detail-affixes" data-page-node-id="8u1vRTaArOlpnZJQoYzKe4">
+          <div class="affix" data-page-node-id="JzoEi5CA5PcBCjDRrW0a4K">对敌伤害 <span class="val" data-page-node-id="iRy9gukMHhTENh6dxJytDA">+18%</span></div>
+          <div class="affix" data-page-node-id="OJIUOwnA271XIjQdsOKKh2">暴击率 <span class="val" data-page-node-id="JokW1ailgH9UyGjAf4IQwJ">+4.2%</span></div>
+          <div class="affix" data-page-node-id="0BF6R3DAInAsBU2ixHfio9">攻击速度 <span class="val boost" data-page-node-id="k9NZxbrBZdeCRAFBY2QRfj">+7%</span></div>
+        </div>
+        <div class="detail-desc" data-page-node-id="nL9Z8shgaqFqv0hlFVV2EZ">九天神火淬炼之兵，剑出如虹，凡铁触之即断，可斩山岳。</div>
+        <div class="detail-compare" data-page-node-id="UDl0aDoMK7Eclhr6FHGY55">
+          <span class="compare-old" data-page-node-id="7bDErwPcgeFxzUjuQ7Rjz8">对敌伤害 +12%</span>
+          <span class="compare-arrow" data-page-node-id="wRY71wXppdBEc3RQ8k1Oad">→</span>
+          <span class="compare-new" data-page-node-id="QToqtBjlTtCCbtVh15BqS8">对敌伤害 +18%</span>
+          <span style="margin-left:auto; color:var(--r-magic)" data-page-node-id="7YlBu573SrFXs3AWA7nHGr">+6%</span>
+        </div>
+        <button class="equip-btn" data-page-node-id="tR5NiD9ZpyUH3vHFTnHeoe">装 备</button>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
