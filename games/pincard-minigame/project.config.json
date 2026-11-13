@@ -1,0 +1,14 @@
+{
+  "description": "PinCard 拼卡（网格挤压合并拼图）小游戏",
+  "compileType": "game",
+  "appid": "touristappid",
+  "projectname": "pincard-minigame",
+  "setting": {
+    "es6": true,
+    "minified": false,
+    "postcss": false,
+    "urlCheck": false
+  },
+  "libVersion": "3.4.0",
+  "condition": {}
+}
