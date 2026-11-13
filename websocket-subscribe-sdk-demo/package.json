@@ -1,0 +1,13 @@
+{
+  "name": "websocket-subscribe-sdk-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WebSocket 订阅 SDK 测试页：跨页选主 + 超时推送 + 后台推送",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

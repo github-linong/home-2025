@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WebSocket 订阅 SDK · 测试页（选主 / 超时推送 / 后台推送）</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --border: #e3e6eb;
+    --text: #1a202c;
+    --muted: #718096;
+    --accent: #2f6fed;
+    --ok: #2f855a;
+    --warn: #b7791f;
+    --err: #c53030;
+    --mono: "SF Mono", "JetBrains Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 4px; }
+  header h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .badges { display: flex; gap: 8px; margin: 12px 0 4px; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--card);
+  }
+  .badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .badge.leader { border-color: #c6e0d6; background: #eefbf4; color: var(--ok); }
+  .badge.leader .dot { background: var(--ok); }
+  .badge.follower { border-color: #d8dce2; color: var(--muted); }
+  .badge.rs-open { border-color: #c6e0d6; color: var(--ok); }
+  .badge.rs-open .dot { background: var(--ok); }
+  .badge.rs-connecting .dot { background: var(--warn); }
+  .badge.rs-closed .dot { background: var(--err); }
+
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 14px; }
+  @media (max-width: 780px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .card h2 { margin: 0 0 4px; font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  .card .hint { color: var(--muted); font-size: 12px; margin: 0 0 12px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; margin-bottom: 10px; }
+  .kv .k { color: var(--muted); }
+  .kv .v { font-family: var(--mono); word-break: break-all; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  button {
+    font: inherit; cursor: pointer; border: 1px solid var(--border); background: #fff;
+    border-radius: 8px; padding: 6px 14px; color: var(--text); transition: all .12s;
+  }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { filter: brightness(1.05); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  input[type=text], input[type=number] {
+    font: inherit; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px;
+    width: 140px;
+  }
+  input[type=text] { width: 160px; }
+  .chip {
+    display: inline-block; padding: 2px 10px; margin: 2px 4px 2px 0; border-radius: 999px;
+    background: #eef2ff; color: var(--accent); font-size: 12px; font-family: var(--mono);
+  }
+  .section-title { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 14px 0 6px; }
+  .log {
+    margin-top: 14px; background: #0f172a; color: #d7e2f2; border-radius: 12px;
+    padding: 14px 16px; font-family: var(--mono); font-size: 12px;
+    max-height: 340px; overflow-y: auto; line-height: 1.7;
+  }
+  .log .t { color: #7c8db0; margin-right: 8px; }
+  .log .lvl { display: inline-block; min-width: 54px; margin-right: 8px; font-weight: 600; }
+  .log .lvl-ok { color: #4ade80; }
+  .log .lvl-info { color: #93c5fd; }
+  .log .lvl-msg { color: #d7e2f2; }
+  .log .lvl-push { color: #fbbf24; }
+  .log .lvl-warn { color: #fbbf24; }
+  .log .lvl-timeout { color: #f87171; }
+  .log .lvl-error { color: #f87171; }
+  .logbar { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; }
+  .logbar h2 { margin: 0; font-size: 15px; font-weight: 650; }
+  .logbar .actions { display: flex; gap: 8px; }
+  .banner {
+    position: fixed; top: 14px; right: 14px; max-width: 340px; z-index: 99;
+    background: #fff; border: 1px solid var(--border); border-left: 4px solid var(--accent);
+    border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.12); padding: 12px 14px;
+    font-size: 13px; animation: slidein .25s ease;
+  }
+  .banner .t { font-weight: 650; }
+  .banner .b { color: var(--muted); margin-top: 2px; }
+  @keyframes slidein { from { transform: translateX(20px); opacity: 0; } to { transform: none; opacity: 1; } }
+  footer { margin-top: 26px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>WebSocket 订阅 SDK 测试页</h1>
+    <span class="sub">跨页选主 · 超时推送 · 后台推送（参考 ahooks / Web Locks / BroadcastChannel / Service Worker）</span>
+  </header>
+
+  <div class="badges">
+    <span class="badge" id="roleBadge"><span class="dot"></span><span id="roleText">初始化中…</span></span>
+    <span class="badge" id="rsBadge"><span class="dot"></span><span id="rsText">CLOSED</span></span>
+    <span class="badge"><span class="dot"></span>本页 <span id="tabId" style="font-family:var(--mono)">—</span></span>
+    <span class="badge"><span class="dot"></span>当前主 <span id="leaderTab" style="font-family:var(--mono)">—</span></span>
+  </div>
+
+  <div class="grid">
+    <!-- 选主 -->
+    <div class="card">
+      <h2>① 选主（Leader Election）</h2>
+      <p class="hint">多标签页里只有「主」持有真实 WebSocket，其余页经 BroadcastChannel 收数据。</p>
+      <div class="kv">
+        <span class="k">角色</span><span class="v" id="roleVal">—</span>
+        <span class="k">机制</span><span class="v" id="electionMode">—</span>
+        <span class="k">说明</span><span class="v" style="font-family:inherit;color:var(--muted)">Web Locks 独占锁选主，锁随标签页关闭自动释放、下一页自动接棒。</span>
+      </div>
+      <div class="row">
+        <button id="btnRelinquish">放弃主位</button>
+      </div>
+    </div>
+
+    <!-- 连接 -->
+    <div class="card">
+      <h2>② 连接（Connection）</h2>
+      <p class="hint">主标签页持有连接并负责重连（reconnectLimit / reconnectInterval，ahooks 同款）。</p>
+      <div class="kv">
+        <span class="k">状态</span><span class="v" id="rsVal">CLOSED</span>
+        <span class="k">重连次数</span><span class="v" id="reconnectVal">0</span>
+        <span class="k">心跳</span><span class="v" id="heartbeatVal">—</span>
+      </div>
+      <div class="row">
+        <button id="btnConnect">连接</button>
+        <button id="btnDisconnect">断开</button>
+      </div>
+    </div>
+
+    <!-- 订阅 -->
+    <div class="card">
+      <h2>③ 订阅（Subscribe）</h2>
+      <p class="hint">订阅 news 主题可看到服务器每 5s 的实时推送流。</p>
+      <div class="row">
+        <input type="text" id="topicInput" value="news" placeholder="主题名" />
+        <button class="primary" id="btnSubscribe">订阅</button>
+        <button id="btnUnsubscribe">退订</button>
+      </div>
+      <div class="section-title">已订阅主题</div>
+      <div id="subsList"><span style="color:var(--muted)">（空）</span></div>
+    </div>
+
+    <!-- 超时推送 -->
+    <div class="card">
+      <h2>④ 超时推送（Timeout RPC）</h2>
+      <p class="hint">request() 带超时；服务端支持 echo / time / slow(延迟) / never(永不响应)。</p>
+      <div class="row">
+        <span style="color:var(--muted)">超时</span>
+        <input type="number" id="timeoutInput" value="3000" style="width:80px" /> <span style="color:var(--muted)">ms</span>
+      </div>
+      <div class="row">
+        <button class="primary" id="btnEcho">echo 立即</button>
+        <button id="btnTime">time</button>
+        <button id="btnSlow">slow 6s</button>
+        <button id="btnNever">never</button>
+      </div>
+    </div>
+
+    <!-- 后台推送 -->
+    <div class="card" style="grid-column:1/-1">
+      <h2>⑤ 后台推送（Background → Foreground）</h2>
+      <p class="hint">页面处于后台时，服务端推送会经 Service Worker 弹系统通知；点击通知回到前台并显示消息。</p>
+      <div class="kv" style="max-width:520px">
+        <span class="k">SW 状态</span><span class="v" id="swStatus">未注册</span>
+        <span class="k">通知权限</span><span class="v" id="notifPerm">—</span>
+      </div>
+      <div class="row">
+        <button id="btnNotifPerm">请求通知权限</button>
+        <button class="primary" id="btnServerPush">模拟服务器推送</button>
+        <button id="btnLocalPush">本地模拟后台推送</button>
+        <label style="display:flex;align-items:center;gap:6px;color:var(--muted)">
+          <input type="checkbox" id="requireAck" checked /> 要求 ack（演示推送超时）
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <div class="logbar">
+    <h2>消息日志</h2>
+    <div class="actions">
+      <button id="btnCopy">复制日志</button>
+      <button id="btnClear">清空</button>
+    </div>
+  </div>
+  <div class="log" id="log"></div>
+
+  <footer>
+    提示：① 打开多个标签页访问同一地址即可看到选主效果（关闭「主」标签页后，另一页会自动接棒）。
+    ② slow 请求默认 6s 延迟，若超时设为 3s 则会触发 TimeoutError。③ 后台推送需 HTTPS 或 localhost，且首次注册 SW 后刷新一次页面。
+  </footer>
+</div>
+
+<script type="module">
+  import WebSocketSubscriber, { ReadyState, TimeoutError } from './sdk.js';
+
+  const TAB_ID = 'T' + Math.random().toString(16).slice(2, 6).toUpperCase();
+  const $ = (id) => document.getElementById(id);
+  const logEl = $('log');
+
+  // ---- 日志（页面内可复制面板）----
+  const LEVEL_CLS = { ok: 'lvl-ok', info: 'lvl-info', msg: 'lvl-msg', push: 'lvl-push', warn: 'lvl-warn', timeout: 'lvl-timeout', error: 'lvl-error' };
+  function log(level, text) {
+    const line = document.createElement('div');
+    const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    line.innerHTML = `<span class="t">${t}</span><span class="lvl ${LEVEL_CLS[level] || 'lvl-info'}">${level.toUpperCase()}</span>${escapeHtml(text)}`;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  $('btnCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(logEl.innerText); log('ok', '日志已复制'); } catch (e) { log('error', '复制失败: ' + e.message); }
+  };
+  $('btnClear').onclick = () => { logEl.innerHTML = ''; };
+
+  // ---- 状态展示 ----
+  const RS_TEXT = { 0: ['CONNECTING', 'rs-connecting'], 1: ['OPEN', 'rs-open'], 2: ['CLOSING', 'rs-connecting'], 3: ['CLOSED', 'rs-closed'] };
+  function renderRole() {
+    const isLeader = sdk.isLeader;
+    const badge = $('roleBadge');
+    badge.className = 'badge ' + (isLeader ? 'leader' : 'follower');
+    $('roleText').textContent = isLeader ? '主（Leader）' : '跟随者（Follower）';
+    $('roleVal').textContent = isLeader ? '主 — 持有 WebSocket' : '跟随者 — 经 BroadcastChannel 收数据';
+    $('electionMode').textContent = sdk.electionMode || '—';
+    $('leaderTab').textContent = sdk.currentLeaderTabId || (isLeader ? TAB_ID : '—');
+    // 跟随者禁用连接/断开（连接由主统一管理）
+    $('btnConnect').disabled = !isLeader;
+    $('btnDisconnect').disabled = !isLeader;
+    $('btnRelinquish').disabled = !isLeader;
+  }
+  function renderReadyState() {
+    const [text, cls] = RS_TEXT[sdk.readyState] || ['CLOSED', 'rs-closed'];
+    $('rsText').textContent = text;
+    $('rsVal').textContent = text;
+    $('rsBadge').className = 'badge ' + cls;
+    $('reconnectVal').textContent = sdk.reconnectTimes;
+  }
+
+  // ---- 消息处理 ----
+  function handleMessage(data) {
+    switch (data.type) {
+      case 'welcome': log('info', `服务端连接建立，clientId=${data.clientId}`); break;
+      case 'subscribed': log('ok', `已订阅主题「${data.topic}」`); renderSubs(); break;
+      case 'unsubscribed': log('info', `已退订主题「${data.topic}」`); renderSubs(); break;
+      case 'message': log('msg', `[${data.topic}] ${typeof data.data === 'string' ? data.data : JSON.stringify(data.data)}`); break;
+      case 'push': {
+        const ack = data.requireAck ? '（已 ack）' : '';
+        log('push', `服务端推送：${data.title} — ${data.body}${ack}`);
+        if (document.hidden) notifyViaSW(data);
+        else showBanner(data.title, data.body);
+        break;
+      }
+      case 'push-timeout': log('timeout', data.note); break;
+      case 'push-acked': log('ok', `推送 ${data.id} 已被确认（ack）`); break;
+      case 'pong': break;
+      default: log('msg', JSON.stringify(data));
+    }
+  }
+
+  function showBanner(title, body) {
+    const b = document.createElement('div');
+    b.className = 'banner';
+    b.innerHTML = `<div class="t">${escapeHtml(title)}</div><div class="b">${escapeHtml(body)}</div>`;
+    document.body.appendChild(b);
+    setTimeout(() => b.remove(), 4000);
+  }
+  function notifyViaSW(data) {
+    if (navigator.serviceWorker?.controller) {
+      navigator.serviceWorker.controller.postMessage({ type: 'show-notification', title: data.title, body: data.body, payload: data });
+      log('info', '页面在后台，已交给 Service Worker 弹系统通知');
+    } else if (Notification.permission === 'granted') {
+      new Notification(data.title, { body: data.body });
+    }
+  }
+
+  function renderSubs() {
+    const list = [...sdk._subscriptions];
+    $('subsList').innerHTML = list.length
+      ? list.map((t) => `<span class="chip">${escapeHtml(t)}</span>`).join('')
+      : '<span style="color:var(--muted)">（空）</span>';
+  }
+
+  // ---- 创建 SDK ----
+  const sdk = new WebSocketSubscriber({
+    url: (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host,
+    tabId: TAB_ID,
+    reconnectLimit: 5,
+    reconnectInterval: 2000,
+    heartbeatInterval: 10000,
+    heartbeatTimeout: 4000,
+    onOpen: () => log('info', 'WebSocket 已打开（onOpen）'),
+    onClose: () => log('info', 'WebSocket 已关闭（onClose）'),
+    onError: () => log('error', 'WebSocket 出错（onError）'),
+    onMessage: handleMessage,
+    onLeaderChange: (isLeader) => {
+      log('info', isLeader ? '本页成为「主」，开始持有连接' : '本页成为「跟随者」');
+      renderRole();
+    },
+    onStatus: (status) => {
+      if (status.type === 'readyState') renderReadyState();
+      if (status.type === 'leader') renderRole();
+      if (status.type === 'heartbeat-timeout') { log('warn', '心跳超时，判定连接已死，准备重连'); $('heartbeatVal').textContent = '超时'; }
+      if (status.type === 'open') $('heartbeatVal').textContent = '正常';
+      if (status.type === 'warn') log('warn', status.message);
+    },
+  });
+
+  $('tabId').textContent = TAB_ID;
+  renderRole();
+  renderReadyState();
+
+  // 暴露给控制台 / 自动化测试使用
+  window.__sdk = sdk;
+  window.__tabId = TAB_ID;
+
+  // 周期性刷新选主信息（跨标签页「当前主」会变化）
+  setInterval(renderRole, 600);
+
+  // ---- 事件绑定 ----
+  $('btnRelinquish').onclick = () => { sdk.relinquishLeadership(); log('info', '已放弃主位，等待其它标签页接棒'); };
+  $('btnConnect').onclick = () => sdk.connect();
+  $('btnDisconnect').onclick = () => { sdk.disconnect(); log('info', '已断开连接（重连已禁用）'); };
+
+  $('btnSubscribe').onclick = () => { const t = $('topicInput').value.trim(); if (t) { sdk.subscribe(t); } };
+  $('btnUnsubscribe').onclick = () => { const t = $('topicInput').value.trim(); if (t) { sdk.unsubscribe(t); } };
+
+  const timeoutVal = () => { const v = parseInt($('timeoutInput').value, 10); return Number.isFinite(v) && v > 0 ? v : 3000; };
+  async function doRpc(action, payload) {
+    const timeout = timeoutVal();
+    log('info', `发送 RPC[${action}]，超时 ${timeout}ms`);
+    try {
+      const res = await sdk.request(action, payload, { timeout });
+      log('ok', `RPC[${action}] 响应：${JSON.stringify(res)}`);
+    } catch (err) {
+      if (err instanceof TimeoutError) log('timeout', `RPC[${action}] 超时：${err.message}`);
+      else log('error', `RPC[${action}] 失败：${err.message}`);
+    }
+  }
+  $('btnEcho').onclick = () => doRpc('echo', { text: 'hello from ' + TAB_ID });
+  $('btnTime').onclick = () => doRpc('time');
+  $('btnSlow').onclick = () => doRpc('slow', { delay: 6000 });
+  $('btnNever').onclick = () => doRpc('never');
+
+  // ---- 后台推送 / Service Worker ----
+  async function registerSW() {
+    if (!('serviceWorker' in navigator)) { $('swStatus').textContent = '不支持'; return; }
+    try {
+      const reg = await navigator.serviceWorker.register('./sw.js');
+      $('swStatus').textContent = '已注册';
+      log('info', 'Service Worker 已注册');
+      if (Notification.permission) $('notifPerm').textContent = Notification.permission;
+    } catch (e) {
+      $('swStatus').textContent = '注册失败';
+      log('error', 'SW 注册失败：' + e.message);
+    }
+  }
+  $('btnNotifPerm').onclick = async () => {
+    const p = await Notification.requestPermission();
+    $('notifPerm').textContent = p;
+    log('info', '通知权限：' + p);
+  };
+  $('btnServerPush').onclick = () => {
+    const requireAck = $('requireAck').checked;
+    sdk.serverPush({ title: '服务端推送', body: '来自 ' + TAB_ID + ' 的推送，' + new Date().toLocaleTimeString(), requireAck, ttl: 3000 });
+    log('info', '已触发服务端推送' + (requireAck ? '（要求 ack，3s 未确认将上报超时）' : ''));
+  };
+  $('btnLocalPush').onclick = () => {
+    if (!navigator.serviceWorker?.controller) { log('warn', 'SW 尚未接管页面，首次注册后请刷新一次再试'); return; }
+    navigator.serviceWorker.controller.postMessage({
+      type: 'show-notification',
+      title: '本地模拟后台推送',
+      body: '这条系统通知由 Service Worker 弹出 - ' + new Date().toLocaleTimeString(),
+      payload: { source: 'local-demo', ts: Date.now() },
+    });
+    log('info', '已通过 SW 弹系统通知（请切换到其它窗口查看）');
+  };
+
+  // SW → 页面 消息（后台推送点击后回到前台）
+  navigator.serviceWorker?.addEventListener('message', (e) => {
+    const d = e.data || {};
+    if (d.type === 'sw-push' || d.type === 'sw-push-click') {
+      log('push', `[后台→前台] ${JSON.stringify(d.payload)}`);
+    }
+  });
+
+  // 权限变化实时刷新
+  if ('permissions' in navigator && Notification.permission) {
+    $('notifPerm').textContent = Notification.permission;
+  }
+
+  registerSW();
+</script>
+</body>
+</html>
