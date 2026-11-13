@@ -12,6 +12,7 @@ import { createTtsRouter } from "./demo/tts-routes.js";
 import { createImageRouter } from "./demo/image-routes.js";
 import { createVideoRouter } from "./demo/video-routes.js";
 import { createStudioRouter } from "./demo/studio-routes.js";
+import { createComicRouter } from "./comic/routes.js";
 import { createAvatarRouter } from "./avatar/routes.js";
 import { createTencentProxyRouter } from "./demo/tencent-proxy-routes.js";
 
@@ -43,7 +44,7 @@ app.use(
       return cb(null, false);
     },
     credentials: true,
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Source"],
   }),
 );
@@ -54,7 +55,7 @@ app.all("/api/auth/*", toNodeHandler(auth));
 const globalJsonParser = express.json({ limit: "1mb" });
 app.use((req, _res, next) => {
   // Demo routes carry their own JSON limit (base64 refs, long chat context).
-  if (req.path.startsWith("/api/demo/")) return next();
+  if (req.path.startsWith("/api/demo/") || req.path.startsWith("/api/comic")) return next();
   globalJsonParser(req, _res, next);
 });
 
@@ -91,6 +92,7 @@ app.use("/api/demo/tts", createTtsRouter());
 app.use("/api/demo/image", express.json({ limit: "30mb" }), createImageRouter());
 app.use("/api/demo/video", express.json({ limit: "30mb" }), createVideoRouter());
 app.use("/api/demo/studio", express.json({ limit: "40mb" }), createStudioRouter());
+app.use("/api/comic", express.json({ limit: "40mb" }), createComicRouter());
 app.use("/api/demo/avatar", createAvatarRouter());
 // Harness 依赖 monorepo 的 packages/quality-gates，该包未随 api2 单独部署到生产机。
 // 用动态 import + try/catch 包裹，缺失依赖时优雅降级，避免拖垮整个 api2 进程。

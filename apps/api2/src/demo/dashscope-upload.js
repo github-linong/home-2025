@@ -97,7 +97,10 @@ async function uploadBuffer(policy, buffer, filename, mime, fetchImpl) {
  * Resolve a media URL for video-generation APIs.
  * Returns { url, usedOss: boolean }.
  */
-export async function resolveMediaUrl(url, { apiKey, modelId, fetchImpl = globalThis.fetch, cache }) {
+export async function resolveMediaUrl(
+  url,
+  { apiKey, modelId, fetchImpl = globalThis.fetch, cache, forceOss = false },
+) {
   if (!url || typeof url !== "string") return { url: null, usedOss: false };
   if (url.startsWith("http://") || url.startsWith("https://")) {
     return { url, usedOss: false };
@@ -115,7 +118,10 @@ export async function resolveMediaUrl(url, { apiKey, modelId, fetchImpl = global
   const parsed = parseDataUrl(url);
   if (!parsed) throw new Error("Invalid data URL for media upload");
 
+  // Video synthesis requests choke on multi-image data URLs (JSON balloons past
+  // the submit timeout). Callers can force OSS for every data: image.
   const mustUpload =
+    forceOss ||
     parsed.mime.startsWith("video/") ||
     parsed.mime.startsWith("audio/") ||
     parsed.buffer.length > 8 * 1024 * 1024;

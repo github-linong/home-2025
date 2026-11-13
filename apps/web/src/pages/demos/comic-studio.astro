@@ -1,0 +1,1235 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const apiBase = import.meta.env.PUBLIC_COMIC_API_BASE || "/api/comic";
+const standalone =
+  import.meta.env.PUBLIC_COMIC_STANDALONE === "1" ||
+  Astro.url.searchParams.get("standalone") === "1";
+---
+
+<BaseLayout
+  title="AI 漫剧工作台"
+  description="竖屏短视频漫剧半自动管线：剧本、角色、分镜、关键帧、镜头、配音、导出。每阶段人工确认后推进。"
+  mainClass="p-4 pt-8 w-full max-w-[1280px]"
+  includeSidebar={!standalone}
+>
+  <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">AI 漫剧工作台</h1>
+      <p class="mt-1 max-w-3xl text-sm opacity-70">
+        项目制竖屏漫剧。底层百炼生成，每阶段必须人工确认才能往下走。历史候选全部保留，只改选用指针。
+        与
+        <a class="link" href="/demos/bailian-studio">百炼测试台</a>
+        并存、互不参合。
+      </p>
+    </div>
+    <button id="btn-new" class="btn btn-primary btn-sm" type="button">新建项目</button>
+  </div>
+
+  <section id="list-view" class="flex flex-col gap-3">
+    <div id="project-list" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"></div>
+    <p id="list-empty" class="hidden text-sm opacity-60">还没有项目。先新建一个短片。</p>
+  </section>
+
+  <section id="work-view" class="hidden">
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+      <button id="btn-back" class="btn btn-ghost btn-sm" type="button">← 项目列表</button>
+      <h2 id="work-title" class="text-lg font-semibold"></h2>
+      <span id="work-meta" class="text-xs opacity-60"></span>
+    </div>
+
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+      <details id="flow-drawer" class="rounded-box border border-base-300 bg-base-200">
+        <summary class="cursor-pointer select-none px-3 py-2 text-sm font-medium">整体流程</summary>
+        <nav id="stage-nav" class="flex max-w-[min(100vw-2rem,42rem)] flex-wrap gap-1 border-t border-base-300 p-2" aria-label="阶段"></nav>
+      </details>
+      <details id="history-drawer" class="rounded-box border border-base-300 bg-base-200">
+        <summary class="cursor-pointer select-none px-3 py-2 text-sm font-medium">历史产物</summary>
+        <div class="flex max-h-[50vh] w-[min(100vw-2rem,22rem)] flex-col gap-2 overflow-auto border-t border-base-300 p-3">
+          <div id="history-filters" class="flex flex-wrap gap-1"></div>
+          <p class="text-xs opacity-60">默认收起；需要时再翻旧候选。</p>
+          <div id="history" class="flex flex-col gap-2"></div>
+        </div>
+      </details>
+      <p id="flow-crumb" class="text-xs opacity-60"></p>
+    </div>
+
+    <div class="flex min-h-[70vh] flex-col gap-3">
+      <div id="stage-panel" class="flex-1 rounded-box border border-base-300 bg-base-200 p-4"></div>
+
+      <div class="sticky bottom-2 z-10 rounded-box border border-base-300 bg-base-100/95 p-3 shadow">
+        <p class="mb-2 text-xs font-medium opacity-70">本阶段操作</p>
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-stretch gap-2">
+            <div class="flex min-w-[9rem] flex-1 flex-col gap-1 rounded-lg border border-base-300 bg-base-200/60 p-2">
+              <span class="text-[10px] font-semibold uppercase tracking-wide opacity-50">1 · 产出</span>
+              <button id="btn-generate" class="btn btn-secondary btn-sm" type="button">生成本阶段</button>
+            </div>
+            <div class="flex min-w-[9rem] flex-1 flex-col gap-1 rounded-lg border border-base-300 bg-base-200/60 p-2">
+              <span class="text-[10px] font-semibold uppercase tracking-wide opacity-50">2 · 优化</span>
+              <button id="btn-toggle-refine" class="btn btn-outline btn-sm" type="button">打开优化</button>
+            </div>
+            <div class="flex min-w-[12rem] flex-[1.4] flex-col gap-1 rounded-lg border border-primary/30 bg-primary/5 p-2">
+              <span class="text-[10px] font-semibold uppercase tracking-wide opacity-50">3 · 推进</span>
+              <div class="flex flex-wrap gap-2">
+                <button id="btn-approve" class="btn btn-primary btn-sm flex-1" type="button">确认并进入下一阶段</button>
+                <button id="btn-reject" class="btn btn-ghost btn-sm" type="button">打回</button>
+              </div>
+            </div>
+          </div>
+          <p id="gate-hint" class="min-h-4 text-xs opacity-70" role="status"></p>
+
+          <div id="refine-pane" class="hidden border-t border-base-300 pt-3">
+            <p id="refine-help" class="text-xs opacity-60">对当前阶段产物多轮优化；提案需手动应用才会写入版本。</p>
+            <div id="refine-presets" class="mt-2 flex flex-wrap gap-1"></div>
+            <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
+              <textarea id="refine-input" class="textarea textarea-bordered textarea-sm w-full flex-1" rows="2" placeholder="例如：把开场改成雨夜，旁白再短一点"></textarea>
+              <button id="btn-refine" class="btn btn-secondary btn-sm shrink-0" type="button">发送优化</button>
+            </div>
+            <div id="refine-messages" class="mt-2 flex max-h-28 flex-col gap-1 overflow-auto text-xs"></div>
+            <h4 class="mt-2 text-xs font-semibold">待审提案</h4>
+            <div id="refine-proposals" class="mt-1 flex flex-col gap-2"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="media-lightbox" class="modal">
+    <div class="modal-box max-w-4xl bg-base-100 p-3">
+      <form method="dialog">
+        <button class="btn btn-circle btn-ghost btn-sm absolute right-2 top-2" type="submit" aria-label="关闭">✕</button>
+      </form>
+      <div id="lightbox-body" class="flex min-h-[50vh] items-center justify-center overflow-auto pt-6"></div>
+      <div class="modal-action mt-2 flex-wrap items-center justify-between gap-2">
+        <p id="lightbox-caption" class="text-xs opacity-60"></p>
+        <div class="flex gap-2">
+          <button id="lightbox-select" class="btn btn-primary btn-sm hidden" type="button">选用此片</button>
+          <form method="dialog"><button class="btn btn-sm" type="submit">关闭</button></form>
+        </div>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop bg-black/70"><button type="submit">close</button></form>
+  </dialog>
+</BaseLayout>
+
+<script define:vars={{ apiBase }}>
+  const STAGES = [
+    { id: "brief", label: "立项" },
+    { id: "script", label: "剧本" },
+    { id: "cast", label: "角色" },
+    { id: "shots", label: "分镜" },
+    { id: "frames", label: "关键帧" },
+    { id: "clips", label: "镜头" },
+    { id: "voice", label: "配音" },
+    { id: "edit", label: "导出" },
+  ];
+
+  const listView = document.getElementById("list-view");
+  const workView = document.getElementById("work-view");
+  const projectList = document.getElementById("project-list");
+  const listEmpty = document.getElementById("list-empty");
+  const stageNav = document.getElementById("stage-nav");
+  const stagePanel = document.getElementById("stage-panel");
+  const historyEl = document.getElementById("history");
+  const historyFilters = document.getElementById("history-filters");
+  const gateHint = document.getElementById("gate-hint");
+  const workTitle = document.getElementById("work-title");
+  const workMeta = document.getElementById("work-meta");
+  const refinePane = document.getElementById("refine-pane");
+  const refineHelp = document.getElementById("refine-help");
+  const refinePresetsEl = document.getElementById("refine-presets");
+  const refineInput = document.getElementById("refine-input");
+  const refineMessages = document.getElementById("refine-messages");
+  const refineProposals = document.getElementById("refine-proposals");
+  const btnToggleRefine = document.getElementById("btn-toggle-refine");
+  const lightbox = document.getElementById("media-lightbox");
+  const lightboxBody = document.getElementById("lightbox-body");
+  const lightboxCaption = document.getElementById("lightbox-caption");
+  const lightboxSelect = document.getElementById("lightbox-select");
+
+  const TEXT_REFINE_STAGES = new Set(["brief", "script", "cast", "shots"]);
+  const MEDIA_STAGES = new Set(["frames", "clips", "voice"]);
+
+  let projects = [];
+  let bundle = null;
+  let activeStage = "brief";
+  let pollTimer = null;
+  let thread = null;
+  let presets = [];
+  let refineOpen = false;
+  let lightboxSelectPayload = null;
+  let historyFilter = "all";
+  let activeShotId = null;
+  const HISTORY_KINDS = [
+    { id: "all", label: "全部" },
+    { id: "ref", label: "定妆" },
+    { id: "frame", label: "关键帧" },
+    { id: "clip", label: "视频" },
+    { id: "voice", label: "配音" },
+    { id: "export", label: "导出" },
+  ];
+
+  async function api(path, options = {}) {
+    const res = await fetch(`${apiBase}${path}`, {
+      ...options,
+      headers: {
+        "content-type": "application/json",
+        ...(options.headers || {}),
+      },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.message || data.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  function stageStatus(id) {
+    return bundle?.project?.stages?.[id]?.status || "locked";
+  }
+
+  function statusLabel(status) {
+    return (
+      {
+        locked: "未解锁",
+        draft: "可编辑",
+        running: "生成中",
+        reviewing: "待确认",
+        approved: "已确认",
+        stale: "需重做",
+      }[status] || status
+    );
+  }
+
+  function statusClass(status) {
+    if (status === "approved") return "badge-success";
+    if (status === "running") return "badge-warning";
+    if (status === "reviewing") return "badge-info";
+    if (status === "stale") return "badge-error";
+    if (status === "draft") return "badge-ghost";
+    return "badge-ghost opacity-50";
+  }
+
+  async function refreshList() {
+    const data = await api("/projects");
+    projects = data.projects || [];
+    projectList.innerHTML = "";
+    listEmpty.classList.toggle("hidden", projects.length > 0);
+    for (const p of projects) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className =
+        "rounded-box border border-base-300 bg-base-200 p-3 text-left transition hover:border-primary";
+      card.innerHTML = `<div class="font-semibold">${escapeHtml(p.title)}</div>
+        <div class="mt-1 text-xs opacity-60">${escapeHtml(p.updatedAt || "")}</div>`;
+      card.addEventListener("click", () => openProject(p.id));
+      projectList.appendChild(card);
+    }
+  }
+
+  async function openProject(id) {
+    bundle = await api(`/projects/${id}`);
+    activeStage = firstEditableStage();
+    activeShotId = null;
+    const flowDrawer = document.getElementById("flow-drawer");
+    const historyDrawer = document.getElementById("history-drawer");
+    if (flowDrawer) flowDrawer.open = false;
+    if (historyDrawer) historyDrawer.open = false;
+    listView.classList.add("hidden");
+    workView.classList.remove("hidden");
+    workTitle.textContent = bundle.project.title;
+    workMeta.textContent = `${bundle.project.aspectRatio} · ${bundle.project.targetSeconds}s`;
+    await loadThread();
+    renderAll();
+    startPoll();
+  }
+
+  async function ensurePresets() {
+    if (presets.length) return;
+    try {
+      const data = await api("/refine-presets");
+      presets = data.presets || [];
+    } catch {
+      presets = [];
+    }
+  }
+
+  async function loadThread() {
+    thread = null;
+    if (!bundle?.project?.id || !TEXT_REFINE_STAGES.has(activeStage)) return;
+    try {
+      const data = await api(`/projects/${bundle.project.id}/stages/${activeStage}/thread`);
+      thread = data.thread;
+    } catch {
+      thread = { messages: [], proposals: [] };
+    }
+  }
+
+  function firstEditableStage() {
+    for (const s of STAGES) {
+      const st = stageStatus(s.id);
+      if (st === "draft" || st === "reviewing" || st === "running" || st === "stale") return s.id;
+    }
+    return "edit";
+  }
+
+  function startPoll() {
+    stopPoll();
+    pollTimer = setInterval(async () => {
+      if (!bundle?.project?.id) return;
+      if (!Object.values(bundle.project.stages || {}).some((s) => s.status === "running")) return;
+      try {
+        bundle = await api(`/projects/${bundle.project.id}`);
+        await loadThread();
+        await renderAll();
+      } catch {
+        /* ignore transient */
+      }
+    }, 2500);
+  }
+
+  function stopPoll() {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = null;
+  }
+
+  async function renderAll() {
+    renderNav();
+    renderPanel();
+    renderHistory();
+    await ensurePresets();
+    renderRefine();
+    renderGate();
+    syncRefineDrawer();
+  }
+
+  function renderNav() {
+    stageNav.innerHTML = "";
+    for (const s of STAGES) {
+      const st = stageStatus(s.id);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `btn btn-xs ${activeStage === s.id ? "btn-primary" : "btn-ghost"}`;
+      btn.innerHTML = `<span>${s.label}</span> <span class="badge badge-xs ${statusClass(st)}">${statusLabel(st)}</span>`;
+      btn.addEventListener("click", async () => {
+        activeStage = s.id;
+        await loadThread();
+        await renderAll();
+      });
+      stageNav.appendChild(btn);
+    }
+    const crumb = document.getElementById("flow-crumb");
+    if (crumb) {
+      const cur = STAGES.find((s) => s.id === activeStage);
+      crumb.textContent = cur ? `当前：${cur.label} · ${statusLabel(stageStatus(activeStage))}` : "";
+    }
+  }
+
+  function syncRefineDrawer() {
+    const canRefine = TEXT_REFINE_STAGES.has(activeStage) || MEDIA_STAGES.has(activeStage);
+    btnToggleRefine.disabled = !canRefine;
+    if (!canRefine) refineOpen = false;
+    refinePane.classList.toggle("hidden", !refineOpen);
+    btnToggleRefine.textContent = refineOpen ? "收起优化" : "打开优化";
+    btnToggleRefine.classList.toggle("btn-secondary", refineOpen);
+    btnToggleRefine.classList.toggle("btn-outline", !refineOpen);
+  }
+
+  function renderRefine() {
+    refinePresetsEl.innerHTML = "";
+    refineMessages.innerHTML = "";
+    refineProposals.innerHTML = "";
+
+    if (MEDIA_STAGES.has(activeStage)) {
+      refineHelp.textContent =
+        "对本阶段镜头定向重生成：填写方向后发送（追加新候选，不覆盖旧片）。";
+      refineInput.placeholder = "例如：镜头再推进一点，光更冷";
+      document.getElementById("btn-refine").textContent = "按方向重生成";
+      return;
+    }
+
+    if (!TEXT_REFINE_STAGES.has(activeStage)) {
+      refineHelp.textContent = "当前阶段不支持对话优化。";
+      return;
+    }
+
+    refineHelp.textContent =
+      "对当前阶段产物多轮优化；提案需手动应用才会写入版本。已确认阶段请先打回。";
+    document.getElementById("btn-refine").textContent = "发送优化";
+    refineInput.placeholder = "例如：把开场改成雨夜，旁白再短一点";
+
+    for (const p of presets) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "btn btn-ghost btn-xs";
+      chip.textContent = p.label;
+      chip.addEventListener("click", () => sendRefine({ preset: p.id }));
+      refinePresetsEl.appendChild(chip);
+    }
+
+    const msgs = thread?.messages || [];
+    for (const m of msgs.slice(-12)) {
+      const row = document.createElement("div");
+      row.className = "rounded border border-base-300 bg-base-100 p-1.5";
+      row.innerHTML = `<span class="opacity-50">${escapeHtml(m.role)}</span> ${escapeHtml(m.content).slice(0, 280)}`;
+      refineMessages.appendChild(row);
+    }
+
+    const pending = (thread?.proposals || []).filter((p) => p.status === "pending");
+    if (!pending.length) {
+      refineProposals.innerHTML = `<p class="text-xs opacity-50">暂无待审提案</p>`;
+      return;
+    }
+    for (const p of pending) {
+      const card = document.createElement("div");
+      card.className = "rounded border border-base-300 bg-base-100 p-2 text-xs";
+      const preview = p.preview || humanizePatch(activeStage, p.patch);
+      card.innerHTML = `<div class="font-medium">${escapeHtml(p.summary || "提案")}</div>
+        <div class="mt-1 max-h-40 overflow-auto whitespace-pre-wrap leading-relaxed opacity-80">${escapeHtml(preview).slice(0, 1500)}</div>
+        <div class="mt-2 flex gap-1">
+          <button type="button" class="btn btn-primary btn-xs" data-apply="${p.id}">应用</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-discard="${p.id}">弃用</button>
+        </div>`;
+      card.querySelector("[data-apply]")?.addEventListener("click", () => applyProposal(p.id));
+      card.querySelector("[data-discard]")?.addEventListener("click", () => discardProposal(p.id));
+      refineProposals.appendChild(card);
+    }
+  }
+
+  function openLightbox({ url, mime, caption, selectPayload }) {
+    lightboxSelectPayload = selectPayload || null;
+    lightboxCaption.textContent = caption || "";
+    lightboxSelect.classList.toggle("hidden", !selectPayload);
+    lightboxBody.innerHTML = "";
+    if ((mime || "").startsWith("video/") || /\.mp4(\?|$)/i.test(url || "")) {
+      const video = document.createElement("video");
+      video.src = url;
+      video.controls = true;
+      video.autoplay = true;
+      video.className = "max-h-[75vh] w-auto max-w-full rounded";
+      lightboxBody.appendChild(video);
+    } else {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = caption || "";
+      img.className = "max-h-[75vh] w-auto max-w-full rounded object-contain";
+      lightboxBody.appendChild(img);
+    }
+    if (typeof lightbox.showModal === "function") lightbox.showModal();
+    else lightbox.setAttribute("open", "");
+  }
+
+  function humanizePatch(stage, patch) {
+    if (!patch || typeof patch !== "object") return "";
+    if (stage === "brief") {
+      return [
+        patch.title ? `标题：${patch.title}` : "",
+        patch.logline ? `梗概：${patch.logline}` : "",
+        patch.stylePrompt ? `画风：${patch.stylePrompt}` : "",
+        patch.targetSeconds != null ? `时长：${patch.targetSeconds} 秒` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+    }
+    if (stage === "script") {
+      const beats = (patch.beats || []).map((b) => `· ${b.summary || ""}`).join("\n");
+      return [`标题：${patch.title || ""}`, patch.body || "", beats].filter(Boolean).join("\n\n");
+    }
+    if (stage === "cast") {
+      return (patch.characters || []).map((c) => `· ${c.name}：${c.traits || c.visualPrompt || ""}`).join("\n");
+    }
+    if (stage === "shots") {
+      return (patch.shots || [])
+        .map((s) => `· 镜${s.order ?? ""} ${s.narration || s.visualPrompt || ""}`)
+        .join("\n");
+    }
+    return "";
+  }
+
+  async function sendRefine(extra = {}) {
+    if (!bundle?.project?.id) return;
+    const st = stageStatus(activeStage);
+    if (st === "approved") {
+      gateHint.textContent = "已确认，请先打回本阶段再优化。";
+      return;
+    }
+    gateHint.textContent = "优化请求已提交…";
+    try {
+      if (MEDIA_STAGES.has(activeStage)) {
+        const hint = refineInput.value.trim() || extra.message;
+        if (!hint) {
+          gateHint.textContent = "请填写重生成方向。";
+          return;
+        }
+        await api(`/projects/${bundle.project.id}/stages/${activeStage}/generate`, {
+          method: "POST",
+          body: JSON.stringify({ refineHint: hint }),
+        });
+        refineInput.value = "";
+        bundle = await api(`/projects/${bundle.project.id}`);
+        await renderAll();
+        return;
+      }
+      await api(`/projects/${bundle.project.id}/stages/${activeStage}/refine`, {
+        method: "POST",
+        body: JSON.stringify({
+          message: refineInput.value.trim() || undefined,
+          preset: extra.preset,
+        }),
+      });
+      refineInput.value = "";
+      bundle = await api(`/projects/${bundle.project.id}`);
+      await loadThread();
+      await renderAll();
+    } catch (error) {
+      gateHint.textContent = error.message;
+    }
+  }
+
+  async function applyProposal(pid) {
+    try {
+      await api(`/projects/${bundle.project.id}/stages/${activeStage}/proposals/${pid}/apply`, {
+        method: "POST",
+        body: "{}",
+      });
+      bundle = await api(`/projects/${bundle.project.id}`);
+      workTitle.textContent = bundle.project.title;
+      await loadThread();
+      await renderAll();
+    } catch (error) {
+      gateHint.textContent = error.message;
+    }
+  }
+
+  async function discardProposal(pid) {
+    try {
+      await api(`/projects/${bundle.project.id}/stages/${activeStage}/proposals/${pid}/discard`, {
+        method: "POST",
+        body: "{}",
+      });
+      await loadThread();
+      await renderAll();
+    } catch (error) {
+      gateHint.textContent = error.message;
+    }
+  }
+
+  function currentScript() {
+    const id = bundle?.script?.currentRevisionId;
+    return (bundle?.script?.revisions || []).find((r) => r.id === id) || null;
+  }
+
+  function renderPanel() {
+    const st = stageStatus(activeStage);
+    if (activeStage === "brief") {
+      stagePanel.innerHTML = `
+        <h3 class="font-semibold">立项</h3>
+        <label class="form-control mt-3"><span class="label-text">标题</span>
+          <input id="f-title" class="input input-bordered input-sm mt-1" value="${escapeAttr(bundle.project.title)}" /></label>
+        <label class="form-control mt-3"><span class="label-text">一句话梗概</span>
+          <textarea id="f-logline" class="textarea textarea-bordered mt-1" rows="3">${escapeHtml(bundle.project.logline || "")}</textarea></label>
+        <label class="form-control mt-3"><span class="label-text">画风 / 风格提示</span>
+          <textarea id="f-style" class="textarea textarea-bordered mt-1" rows="2">${escapeHtml(bundle.project.stylePrompt || "")}</textarea></label>
+        <label class="form-control mt-3"><span class="label-text">目标时长（秒）</span>
+          <input id="f-seconds" type="number" min="5" max="180" class="input input-bordered input-sm mt-1 w-32" value="${bundle.project.targetSeconds}" /></label>
+        <button id="btn-save-brief" class="btn btn-outline btn-sm mt-3" type="button">保存立项</button>
+        <p class="mt-2 text-xs opacity-60">状态：${statusLabel(st)}。确认立项后才会解锁剧本。</p>`;
+      document.getElementById("btn-save-brief")?.addEventListener("click", saveBrief);
+      return;
+    }
+
+    if (activeStage === "script") {
+      const rev = currentScript();
+      stagePanel.innerHTML = `
+        <h3 class="font-semibold">剧本</h3>
+        <textarea id="f-script" class="textarea textarea-bordered mt-3 w-full font-mono text-sm" rows="16">${escapeHtml(plainText(rev?.body || ""))}</textarea>
+        <div class="mt-2 flex gap-2">
+          <button id="btn-save-script" class="btn btn-outline btn-sm" type="button">保存为新版本</button>
+          <span class="text-xs opacity-60 self-center">历史版本 ${bundle.script.revisions.length} 个</span>
+        </div>`;
+      document.getElementById("btn-save-script")?.addEventListener("click", saveScript);
+      return;
+    }
+
+    if (activeStage === "cast") {
+      const chars = bundle.cast.characters || [];
+      stagePanel.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-semibold">角色圣经</h3>
+          <button id="btn-cast-images" class="btn btn-outline btn-xs" type="button">为角色生成定妆图</button>
+        </div>
+        <p class="mt-2 text-xs opacity-70">关键帧会强制参考已选用的定妆图。请先生成并点「选用」，再确认本阶段。${
+          chars.filter((c) => !(c.selectedRefIds || []).length).length
+            ? ` <span class="text-warning">未选用：${chars
+                .filter((c) => !(c.selectedRefIds || []).length)
+                .map((c) => escapeHtml(c.name))
+                .join("、")}</span>`
+            : chars.length
+              ? ` <span class="text-success">定妆已齐。</span>`
+              : ""
+        }</p>
+        <div class="mt-3 grid gap-3">${chars.map(renderCharacterCard).join("") || "<p class='text-sm opacity-60'>先生成角色卡。</p>"}</div>`;
+      document.getElementById("btn-cast-images")?.addEventListener("click", () =>
+        generateStage({ imagesOnly: true }),
+      );
+      stagePanel.querySelectorAll("[data-gen-char]").forEach((el) => {
+        el.addEventListener("click", () =>
+          generateStage({ imagesOnly: true, characterIds: [el.getAttribute("data-gen-char")] }),
+        );
+      });
+      bindMediaInteractions(stagePanel);
+      return;
+    }
+
+    if (activeStage === "shots") {
+      const shots = [...(bundle.shots.shots || [])].sort((a, b) => a.order - b.order);
+      stagePanel.innerHTML = `
+        <h3 class="font-semibold">分镜表</h3>
+        <div class="mt-3 overflow-auto">
+          <table class="table table-sm">
+            <thead><tr><th>#</th><th>画面提示</th><th>旁白/对白</th><th>秒</th></tr></thead>
+            <tbody>
+              ${shots
+                .map(
+                  (s) => `<tr>
+                  <td>${s.order}</td>
+                  <td><textarea data-shot-vis="${s.id}" class="textarea textarea-bordered textarea-xs w-full min-w-[12rem]" rows="2">${escapeHtml(s.visualPrompt || "")}</textarea></td>
+                  <td class="text-xs">${escapeHtml(s.narration || "")}<br/>${(s.dialogue || []).map((d) => escapeHtml(`${d.speaker}: ${d.text}`)).join("<br/>")}</td>
+                  <td><input data-shot-dur="${s.id}" type="number" class="input input-bordered input-xs w-16" value="${s.durationHint || 5}" /></td>
+                </tr>`,
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+        <button id="btn-save-shots" class="btn btn-outline btn-sm mt-3" type="button">保存分镜修改</button>`;
+      document.getElementById("btn-save-shots")?.addEventListener("click", saveShots);
+      return;
+    }
+
+    if (activeStage === "frames" || activeStage === "clips" || activeStage === "voice") {
+      renderMediaGrid(activeStage);
+      return;
+    }
+
+    if (activeStage === "edit") {
+      const exports = (bundle.assets || []).filter((a) => a.kind === "export");
+      const latest = exports[exports.length - 1];
+      stagePanel.innerHTML = `
+        <h3 class="font-semibold">时间线导出</h3>
+        <p class="mt-2 text-sm opacity-70">按分镜顺序拼接已选镜头与配音，导出竖屏 mp4。每次导出都追加保留。</p>
+        <div class="mt-4 flex justify-center">
+          <div class="aspect-[9/16] w-48 overflow-hidden rounded-box border border-base-300 bg-base-100">
+            ${
+              latest
+                ? `<video class="h-full w-full object-cover" controls src="${escapeAttr(latest.url)}"></video>`
+                : `<div class="flex h-full items-center justify-center text-xs opacity-50">尚无导出</div>`
+            }
+          </div>
+        </div>
+        <ul class="mt-4 space-y-1 text-xs opacity-70">
+          ${exports
+            .map((a, i) => `<li><a class="link" href="${escapeAttr(a.url)}" target="_blank">导出 #${i + 1}</a> · ${escapeHtml(a.createdAt || "")}</li>`)
+            .join("") || "<li>无历史导出</li>"}
+        </ul>`;
+    }
+  }
+
+  function renderCharacterCard(c) {
+    const refs = (bundle.assets || []).filter((a) => a.kind === "ref" && a.characterId === c.id);
+    return `<article class="rounded-box border border-base-300 bg-base-100 p-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="font-medium">${escapeHtml(c.name)}</div>
+        <button type="button" class="btn btn-secondary btn-xs" data-gen-char="${escapeAttr(c.id)}">生成此角色定妆</button>
+      </div>
+      <p class="mt-1 text-xs opacity-70">${escapeHtml(c.visualPrompt || c.traits || "")}</p>
+      <div class="mt-2 flex flex-wrap gap-2">
+        ${refs
+          .map((r) => {
+            const on = (c.selectedRefIds || []).includes(r.id);
+            return `<div class="overflow-hidden rounded border ${on ? "border-primary ring-2 ring-primary" : "border-base-300"}">
+              <button type="button" class="block" data-zoom-url="${escapeAttr(r.url)}" data-zoom-mime="${escapeAttr(r.mime || "image/png")}" data-zoom-caption="${escapeAttr(c.name)}">
+                <img src="${escapeAttr(r.url)}" alt="" class="h-24 w-16 object-cover" />
+              </button>
+              <button type="button" class="btn btn-ghost btn-xs w-full rounded-none border-t border-base-300" data-char="${escapeAttr(c.id)}" data-select-ref="${escapeAttr(r.id)}">${on ? "已选用" : "选用"}</button>
+            </div>`;
+          })
+          .join("") || "<span class='text-xs opacity-50'>暂无定妆图</span>"}
+      </div>
+    </article>`;
+  }
+
+  function bindMediaInteractions(root) {
+    root.querySelectorAll("[data-zoom-url]").forEach((el) => {
+      el.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openLightbox({
+          url: el.getAttribute("data-zoom-url"),
+          mime: el.getAttribute("data-zoom-mime"),
+          caption: el.getAttribute("data-zoom-caption") || "",
+          selectPayload: el.dataset.selectKind
+            ? {
+                shotId: el.dataset.selectShot || undefined,
+                characterId: el.dataset.selectChar || undefined,
+                kind: el.dataset.selectKind,
+                assetId: el.dataset.selectAsset,
+              }
+            : null,
+        });
+      });
+    });
+    root.querySelectorAll("[data-select-ref]").forEach((el) => {
+      el.addEventListener("click", () =>
+        selectAsset({
+          characterId: el.getAttribute("data-char"),
+          kind: "ref",
+          assetId: el.getAttribute("data-select-ref"),
+        }),
+      );
+    });
+    root.querySelectorAll("[data-select]").forEach((el) => {
+      el.addEventListener("click", () =>
+        selectAsset({
+          shotId: el.getAttribute("data-shot"),
+          kind: el.getAttribute("data-kind"),
+          assetId: el.getAttribute("data-select"),
+        }),
+      );
+    });
+  }
+
+  function orderedShotList() {
+    return [...(bundle.shots.shots || [])].sort((a, b) => a.order - b.order);
+  }
+
+  function prevShot(shot) {
+    const shots = orderedShotList();
+    const idx = shots.findIndex((s) => s.id === shot.id);
+    return idx > 0 ? shots[idx - 1] : null;
+  }
+
+  function nextShotOf(shot) {
+    const shots = orderedShotList();
+    const idx = shots.findIndex((s) => s.id === shot.id);
+    return idx >= 0 && idx < shots.length - 1 ? shots[idx + 1] : null;
+  }
+
+  function ensureActiveShot() {
+    const shots = orderedShotList();
+    if (!shots.length) {
+      activeShotId = null;
+      return null;
+    }
+    if (!shots.some((s) => s.id === activeShotId)) {
+      activeShotId =
+        shots.find((s) => !s.selectedClipId)?.id ||
+        shots.find((s) => !s.selectedFrameId)?.id ||
+        shots[0].id;
+    }
+    return shots.find((s) => s.id === activeShotId) || shots[0];
+  }
+
+  function shotProgressBadge(shot) {
+    if (shot.selectedClipId) return `<span class="badge badge-success badge-xs">成片</span>`;
+    if (shot.selectedFrameId) return `<span class="badge badge-info badge-xs">有首帧</span>`;
+    return `<span class="badge badge-ghost badge-xs">待做</span>`;
+  }
+
+  function assetThumb(a, shot, kind) {
+    if (!a) return "";
+    const on =
+      kind === "frame"
+        ? shot.selectedFrameId === a.id
+        : kind === "clip"
+          ? shot.selectedClipId === a.id
+          : (shot.selectedVoiceIds || []).includes(a.id);
+    const roleTag = a.role === "continuity" ? `<span class="badge badge-ghost badge-xs">衔接</span>` : "";
+    if (kind === "voice") {
+      return `<div class="rounded border px-2 py-1 text-xs ${on ? "border-primary bg-primary/10" : "border-base-300"}">
+        <audio controls preload="none" src="${escapeAttr(a.url)}" class="max-w-[10rem]"></audio>
+        <button type="button" class="btn btn-ghost btn-xs mt-1 w-full" data-shot="${shot.id}" data-kind="voice" data-select="${a.id}">${on ? "已选用" : "选用"}</button>
+      </div>`;
+    }
+    if (kind === "clip") {
+      return `<div class="overflow-hidden rounded border ${on ? "border-primary ring-2 ring-primary" : "border-base-300"}">
+        <button type="button" class="block" data-zoom-url="${escapeAttr(a.url)}" data-zoom-mime="${escapeAttr(a.mime || "video/mp4")}" data-zoom-caption="镜头 ${shot.order}">
+          <video muted playsinline preload="metadata" src="${escapeAttr(a.url)}" class="h-36 w-20 object-cover pointer-events-none"></video>
+        </button>
+        <button type="button" class="btn btn-ghost btn-xs w-full rounded-none border-t border-base-300" data-shot="${shot.id}" data-kind="clip" data-select="${a.id}">${on ? "已选用" : "选用"}</button>
+      </div>`;
+    }
+    return `<div class="overflow-hidden rounded border ${on ? "border-primary ring-2 ring-primary" : "border-base-300"}">
+      <button type="button" class="block" data-zoom-url="${escapeAttr(a.url)}" data-zoom-mime="${escapeAttr(a.mime || "image/png")}" data-zoom-caption="镜头 ${shot.order}">
+        <img src="${escapeAttr(a.url)}" alt="" class="h-36 w-20 object-cover" />
+      </button>
+      <div class="flex items-center justify-between border-t border-base-300 px-1">${roleTag}
+        <button type="button" class="btn btn-ghost btn-xs" data-shot="${shot.id}" data-kind="frame" data-select="${a.id}">${on ? "已选用" : "选用"}</button>
+      </div>
+    </div>`;
+  }
+
+  function renderPipelineStep(title, body, { done = false, active = false } = {}) {
+    return `<section class="rounded-lg border ${active ? "border-primary bg-primary/5" : "border-base-300 bg-base-100"} p-3">
+      <div class="mb-2 flex items-center gap-2">
+        <span class="badge badge-sm ${done ? "badge-success" : active ? "badge-primary" : "badge-ghost"}">${done ? "✓" : "·"}</span>
+        <h4 class="text-sm font-semibold">${title}</h4>
+      </div>
+      ${body}
+    </section>`;
+  }
+
+  function renderShotPipeline(shot) {
+    const prev = prevShot(shot);
+    const next = nextShotOf(shot);
+    const prevClip = prev?.selectedClipId
+      ? (bundle.assets || []).find((a) => a.id === prev.selectedClipId)
+      : null;
+    const frames = (bundle.assets || []).filter((a) => a.kind === "frame" && a.shotId === shot.id);
+    const clips = (bundle.assets || []).filter((a) => a.kind === "clip" && a.shotId === shot.id);
+    const voices = (bundle.assets || []).filter((a) => a.kind === "voice" && a.shotId === shot.id);
+    const frameDone = Boolean(shot.selectedFrameId);
+    const clipDone = Boolean(shot.selectedClipId);
+    const focusFrame = activeStage === "frames";
+    const focusClip = activeStage === "clips";
+    const focusVoice = activeStage === "voice";
+
+    const stepFrame = renderPipelineStep(
+      "① 首帧",
+      `<p class="mb-2 text-xs opacity-60">${escapeHtml((shot.visualPrompt || "").slice(0, 120))}</p>
+      ${
+        prev
+          ? prevClip
+            ? `<div class="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                <span class="opacity-70">可选：从镜 ${prev.order} 成片抽末帧作首帧</span>
+                <button type="button" class="btn btn-info btn-xs" data-pull-continuity="${escapeAttr(shot.id)}">提取上一镜末帧</button>
+              </div>`
+            : `<p class="mb-2 text-xs opacity-60">镜 ${prev.order} 尚无成片时，先用本镜关键帧；成片后再回来衔接。</p>`
+          : ""
+      }
+      <div class="mb-2"><button type="button" class="btn btn-secondary btn-xs" data-gen-shot="${escapeAttr(shot.id)}" data-gen-kind="frames">生成本镜关键帧</button></div>
+      <div class="flex flex-wrap gap-2">${frames.map((a) => assetThumb(a, shot, "frame")).join("") || "<span class='text-xs opacity-50'>尚无关键帧候选</span>"}</div>`,
+      { done: frameDone, active: focusFrame },
+    );
+
+    const stepClip = renderPipelineStep(
+      "② 镜头视频",
+      `<p class="mb-2 text-xs opacity-60">${frameDone ? "已有首帧，可生成视频。" : "先完成①并选用首帧，再生成视频。"}</p>
+      <div class="mb-2"><button type="button" class="btn btn-secondary btn-xs" data-gen-shot="${escapeAttr(shot.id)}" data-gen-kind="clips" ${frameDone ? "" : "disabled"}>生成本镜视频</button></div>
+      <div class="flex flex-wrap gap-2">${clips.map((a) => assetThumb(a, shot, "clip")).join("") || "<span class='text-xs opacity-50'>尚无视频候选</span>"}</div>`,
+      { done: clipDone, active: focusClip },
+    );
+
+    let stepLink = "";
+    if (next) {
+      const linked =
+        clipDone &&
+        (bundle.assets || []).some(
+          (a) =>
+            a.kind === "frame" &&
+            a.shotId === next.id &&
+            a.role === "continuity" &&
+            a.fromClipId === shot.selectedClipId &&
+            next.selectedFrameId === a.id,
+        );
+      stepLink = renderPipelineStep(
+        `③ 衔接到镜 ${next.order}`,
+        clipDone
+          ? `<p class="mb-2 text-xs opacity-60">把本镜末帧写入下一镜并设为首帧，然后切换到镜 ${next.order} 继续。</p>
+             <div class="flex flex-wrap gap-2">
+               <button type="button" class="btn btn-success btn-xs" data-pull-continuity="${escapeAttr(next.id)}">${linked ? "已衔接（可再提取）" : "提取末帧 → 下一镜首帧"}</button>
+               <button type="button" class="btn btn-outline btn-xs" data-pick-shot="${escapeAttr(next.id)}">打开镜 ${next.order}</button>
+             </div>`
+          : `<p class="text-xs opacity-60">本镜选用成片后，才能把末帧推给镜 ${next.order}。</p>`,
+        { done: linked, active: false },
+      );
+    }
+
+    const stepVoice =
+      focusVoice || shot.selectedVoiceIds?.length
+        ? renderPipelineStep(
+            "④ 配音（可选）",
+            `<div class="mb-2"><button type="button" class="btn btn-secondary btn-xs" data-gen-shot="${escapeAttr(shot.id)}" data-gen-kind="voice">生成本镜配音</button></div>
+             <div class="flex flex-wrap gap-2">${voices.map((a) => assetThumb(a, shot, "voice")).join("") || "<span class='text-xs opacity-50'>尚无配音</span>"}</div>`,
+            { done: Boolean(shot.selectedVoiceIds?.length), active: focusVoice },
+          )
+        : "";
+
+    return `<div class="space-y-3" data-shot-card="${escapeAttr(shot.id)}">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="font-semibold">镜头 ${shot.order} · 单镜流水线</h3>
+          <p class="text-xs opacity-60">按 首帧 → 视频 → 下一镜 顺序做完这一条，再切下一镜。</p>
+        </div>
+        ${shotProgressBadge(shot)}
+      </div>
+      ${stepFrame}
+      <div class="px-2 text-center text-xs opacity-40">↓</div>
+      ${stepClip}
+      ${stepLink ? `<div class="px-2 text-center text-xs opacity-40">↓</div>${stepLink}` : ""}
+      ${stepVoice ? `<div class="px-2 text-center text-xs opacity-40">↓</div>${stepVoice}` : ""}
+    </div>`;
+  }
+
+  function renderMediaGrid(stage) {
+    const shots = orderedShotList();
+    if (!shots.length) {
+      stagePanel.innerHTML = `<p class="text-sm opacity-60">暂无分镜，请先完成并确认「分镜」阶段。</p>`;
+      return;
+    }
+    const shot = ensureActiveShot();
+    const chips = shots
+      .map(
+        (s) =>
+          `<button type="button" class="btn btn-xs ${s.id === shot.id ? "btn-primary" : "btn-ghost"}" data-pick-shot="${escapeAttr(s.id)}">
+            镜 ${s.order} ${shotProgressBadge(s)}
+          </button>`,
+      )
+      .join("");
+
+    stagePanel.innerHTML = `
+      <div class="mb-3 flex flex-wrap gap-1">${chips}</div>
+      ${stage === "voice" ? `<p class="mb-2 text-xs opacity-60">配音也可按镜操作；视觉衔接仍在关键帧/镜头步骤完成。</p>` : ""}
+      ${renderShotPipeline(shot)}`;
+
+    bindMediaInteractions(stagePanel);
+    stagePanel.querySelectorAll("[data-pick-shot]").forEach((el) => {
+      el.addEventListener("click", () => {
+        activeShotId = el.getAttribute("data-pick-shot");
+        renderMediaGrid(activeStage);
+      });
+    });
+    stagePanel.querySelectorAll("[data-gen-shot]").forEach((el) => {
+      el.addEventListener("click", async () => {
+        const shotId = el.getAttribute("data-gen-shot");
+        const kind = el.getAttribute("data-gen-kind") || stage;
+        gateHint.textContent = "已提交…";
+        try {
+          await api(`/projects/${bundle.project.id}/stages/${kind}/generate`, {
+            method: "POST",
+            body: JSON.stringify({ shotIds: [shotId] }),
+          });
+          bundle = await api(`/projects/${bundle.project.id}`);
+          await renderAll();
+        } catch (error) {
+          gateHint.textContent = error.message;
+        }
+      });
+    });
+    stagePanel.querySelectorAll("[data-pull-continuity]").forEach((el) => {
+      el.addEventListener("click", async () => {
+        activeShotId = el.getAttribute("data-pull-continuity");
+        await pullContinuity(activeShotId);
+      });
+    });
+  }
+
+  function renderHistory() {
+    historyFilters.innerHTML = "";
+    for (const k of HISTORY_KINDS) {
+      const count =
+        k.id === "all"
+          ? (bundle?.assets || []).length
+          : (bundle?.assets || []).filter((a) => a.kind === k.id).length;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `btn btn-xs ${historyFilter === k.id ? "btn-primary" : "btn-ghost"}`;
+      btn.textContent = `${k.label} ${count}`;
+      btn.addEventListener("click", () => {
+        historyFilter = k.id;
+        renderHistory();
+      });
+      historyFilters.appendChild(btn);
+    }
+
+    const assets = [...(bundle?.assets || [])]
+      .filter((a) => historyFilter === "all" || a.kind === historyFilter)
+      .reverse()
+      .slice(0, 60);
+
+    const groups = new Map();
+    for (const a of assets) {
+      const key = a.kind || "other";
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(a);
+    }
+    const labelOf = Object.fromEntries(HISTORY_KINDS.map((k) => [k.id, k.label]));
+
+    if (!assets.length) {
+      historyEl.innerHTML = `<p class="text-xs opacity-50">暂无产物</p>`;
+      return;
+    }
+
+    historyEl.innerHTML = [...groups.entries()]
+      .map(([kind, list]) => {
+        const items = list
+          .map((a) => {
+            const isImage = a.mime?.startsWith("image/");
+            const isVideo = a.mime?.startsWith("video/");
+            const role = a.role === "continuity" ? " · 衔接" : "";
+            const media = isImage
+              ? `<button type="button" class="mt-1 block" data-zoom-url="${escapeAttr(a.url)}" data-zoom-mime="${escapeAttr(a.mime)}" data-zoom-caption="${escapeAttr(a.kind)}">
+                  <img src="${escapeAttr(a.url)}" class="h-20 w-auto max-w-full object-cover" alt="" />
+                </button>`
+              : isVideo
+                ? `<button type="button" class="mt-1 block" data-zoom-url="${escapeAttr(a.url)}" data-zoom-mime="${escapeAttr(a.mime)}" data-zoom-caption="${escapeAttr(a.kind)}">
+                    <video src="${escapeAttr(a.url)}" class="h-20 pointer-events-none" muted></video>
+                  </button>`
+                : a.mime?.startsWith("audio/")
+                  ? `<audio src="${escapeAttr(a.url)}" class="mt-1 w-full" controls preload="none"></audio>`
+                  : `<a class="link" href="${escapeAttr(a.url)}" target="_blank">打开</a>`;
+            return `<div class="rounded border border-base-300 bg-base-100 p-2 text-xs">
+              <div class="font-medium">${escapeHtml(labelOf[kind] || kind)}${role}</div>
+              <div class="opacity-60 truncate">${escapeHtml(a.shotId || a.characterId || "")} · ${(a.createdAt || "").slice(0, 19)}</div>
+              ${media}
+            </div>`;
+          })
+          .join("");
+        return `<div class="space-y-2">
+          <h4 class="text-xs font-semibold opacity-70">${escapeHtml(labelOf[kind] || kind)}（${list.length}）</h4>
+          ${items}
+        </div>`;
+      })
+      .join('<div class="my-2 border-t border-base-300"></div>');
+    bindMediaInteractions(historyEl);
+  }
+
+  async function pullContinuity(shotId) {
+    gateHint.textContent = "正在提取上一镜末帧…";
+    try {
+      await api(`/projects/${bundle.project.id}/shots/${shotId}/pull-continuity`, {
+        method: "POST",
+        body: "{}",
+      });
+      bundle = await api(`/projects/${bundle.project.id}`);
+      gateHint.textContent = "已提取并选用为该镜首帧。可再生成本镜关键帧/视频。";
+      await renderAll();
+    } catch (error) {
+      gateHint.textContent = error.message;
+    }
+  }
+
+  function renderGate() {
+    const st = stageStatus(activeStage);
+    const canGen = !["locked", "approved", "running"].includes(st) && activeStage !== "brief";
+    let canApprove = !["locked", "approved", "running"].includes(st);
+    if (activeStage === "clips" && stageStatus("frames") !== "approved") canApprove = false;
+    const canReject = activeStage !== "brief" && st !== "locked";
+    document.getElementById("btn-generate").disabled = !canGen && activeStage !== "edit";
+    if (activeStage === "edit") document.getElementById("btn-generate").disabled = st === "locked" || st === "running";
+    document.getElementById("btn-approve").disabled = !canApprove;
+    document.getElementById("btn-reject").disabled = !canReject;
+    document.getElementById("btn-generate").textContent =
+      activeStage === "edit"
+        ? "导出成片"
+        : MEDIA_STAGES.has(activeStage) || activeStage === "cast"
+          ? "生成本阶段全部"
+          : "生成本阶段";
+    gateHint.textContent = hintFor(activeStage, st);
+  }
+
+  function hintFor(stage, st) {
+    if (st === "locked") return "上一阶段确认后才能操作。";
+    if (st === "running") return "生成中…完成后可在右侧历史里点图放大查看。";
+    if (st === "approved") return "已确认。若要重做请先打回。";
+    if (stage === "frames") {
+      const noRef = (bundle.cast?.characters || []).filter((c) => !(c.selectedRefIds || []).length);
+      if (noRef.length) {
+        return `生成关键帧前请先为角色 ${noRef.map((c) => c.name).join("、")} 选用定妆图（回角色阶段）。`;
+      }
+      const missing = (bundle.shots.shots || []).filter((s) => !s.selectedFrameId).map((s) => s.order);
+      if (missing.length) return `确认前需为镜头 ${missing.join(", ")} 选关键帧。`;
+    }
+    if (stage === "cast") {
+      const noRef = (bundle.cast?.characters || []).filter((c) => !(c.selectedRefIds || []).length);
+      if (noRef.length) return `确认前需为 ${noRef.map((c) => c.name).join("、")} 生成并选用定妆图。`;
+    }
+    if (stage === "clips") {
+      if (stageStatus("frames") !== "approved") {
+        return "可先逐镜生成视频；整段确认镜头前，请先回去确认「关键帧」。";
+      }
+      const missing = (bundle.shots.shots || []).filter((s) => !s.selectedClipId).map((s) => s.order);
+      if (missing.length) return `确认前需为镜头 ${missing.join(", ")} 选视频。`;
+    }
+    if (stage === "edit") {
+      const n = (bundle.timeline?.exportAssetIds || []).length;
+      if (!n) return "先导出至少一版成片再确认。";
+    }
+    return statusLabel(st);
+  }
+
+  async function saveBrief() {
+    await api(`/projects/${bundle.project.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        title: document.getElementById("f-title").value,
+        logline: document.getElementById("f-logline").value,
+        stylePrompt: document.getElementById("f-style").value,
+        targetSeconds: Number(document.getElementById("f-seconds").value),
+      }),
+    });
+    bundle = await api(`/projects/${bundle.project.id}`);
+    workTitle.textContent = bundle.project.title;
+    renderAll();
+  }
+
+  async function saveScript() {
+    await api(`/projects/${bundle.project.id}/script`, {
+      method: "PATCH",
+      body: JSON.stringify({ body: document.getElementById("f-script").value }),
+    });
+    bundle = await api(`/projects/${bundle.project.id}`);
+    renderAll();
+  }
+
+  async function saveShots() {
+    const shots = (bundle.shots.shots || []).map((s) => ({
+      ...s,
+      visualPrompt: document.querySelector(`[data-shot-vis="${s.id}"]`)?.value || s.visualPrompt,
+      durationHint: Number(document.querySelector(`[data-shot-dur="${s.id}"]`)?.value || s.durationHint),
+    }));
+    await api(`/projects/${bundle.project.id}/shots`, {
+      method: "PATCH",
+      body: JSON.stringify({ shots }),
+    });
+    bundle = await api(`/projects/${bundle.project.id}`);
+    renderAll();
+  }
+
+  async function generateStage(extra = {}) {
+    gateHint.textContent = "已提交…";
+    try {
+      if (activeStage === "edit") {
+        await api(`/projects/${bundle.project.id}/export`, {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
+      } else {
+        await api(`/projects/${bundle.project.id}/stages/${activeStage}/generate`, {
+          method: "POST",
+          body: JSON.stringify(extra),
+        });
+      }
+      bundle = await api(`/projects/${bundle.project.id}`);
+      renderAll();
+    } catch (error) {
+      gateHint.textContent = error.message;
+    }
+  }
+
+  async function approveStage() {
+    try {
+      const body =
+        activeStage === "cast" ? JSON.stringify({ requireCastRefs: true }) : "{}";
+      await api(`/projects/${bundle.project.id}/stages/${activeStage}/approve`, {
+        method: "POST",
+        body,
+      });
+      bundle = await api(`/projects/${bundle.project.id}`);
+      const idx = STAGES.findIndex((s) => s.id === activeStage);
+      if (STAGES[idx + 1]) activeStage = STAGES[idx + 1].id;
+      await loadThread();
+      await renderAll();
+    } catch (error) {
+      gateHint.textContent = error.message + (error.data?.missing ? `（${error.data.missing.join(", ")}）` : "");
+    }
+  }
+
+  async function rejectStage() {
+    try {
+      await api(`/projects/${bundle.project.id}/stages/${activeStage}/reject`, {
+        method: "POST",
+        body: "{}",
+      });
+      bundle = await api(`/projects/${bundle.project.id}`);
+      await loadThread();
+      await renderAll();
+    } catch (error) {
+      gateHint.textContent = error.message;
+    }
+  }
+
+  async function selectAsset(payload) {
+    await api(`/projects/${bundle.project.id}/select`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    bundle = await api(`/projects/${bundle.project.id}`);
+    await renderAll();
+  }
+
+  function plainText(value) {
+    if (value == null) return "";
+    if (typeof value === "string") return value;
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    if (Array.isArray(value)) return value.map(plainText).filter(Boolean).join("\n");
+    if (typeof value === "object") {
+      if (typeof value.text === "string") return value.text;
+      if (typeof value.content === "string") return value.content;
+      if (typeof value.body === "string") return value.body;
+      if (typeof value.summary === "string") return value.summary;
+      try {
+        return JSON.stringify(value);
+      } catch {
+        return "";
+      }
+    }
+    return "";
+  }
+
+  function escapeHtml(value) {
+    return plainText(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function escapeAttr(value) {
+    return escapeHtml(value).replace(/'/g, "&#39;");
+  }
+
+  document.getElementById("btn-back").addEventListener("click", () => {
+    stopPoll();
+    workView.classList.add("hidden");
+    listView.classList.remove("hidden");
+    refreshList();
+  });
+  document.getElementById("btn-generate").addEventListener("click", () => generateStage());
+  document.getElementById("btn-approve").addEventListener("click", approveStage);
+  document.getElementById("btn-reject").addEventListener("click", rejectStage);
+  document.getElementById("btn-refine").addEventListener("click", () => sendRefine());
+  btnToggleRefine.addEventListener("click", () => {
+    refineOpen = !refineOpen;
+    syncRefineDrawer();
+  });
+  lightboxSelect.addEventListener("click", async () => {
+    if (!lightboxSelectPayload) return;
+    await selectAsset(lightboxSelectPayload);
+    if (typeof lightbox.close === "function") lightbox.close();
+    else lightbox.removeAttribute("open");
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && lightbox.open) {
+      if (typeof lightbox.close === "function") lightbox.close();
+    }
+  });
+  document.getElementById("btn-new").addEventListener("click", async () => {
+    const title = prompt("项目标题", "未命名漫剧");
+    if (!title) return;
+    const created = await api("/projects", {
+      method: "POST",
+      body: JSON.stringify({ title, targetSeconds: 30, stylePrompt: "cinematic comic illustration, vertical 9:16" }),
+    });
+    await openProject(created.project.id);
+  });
+
+  refreshList().catch((error) => {
+    listEmpty.classList.remove("hidden");
+    listEmpty.textContent = `无法加载项目：${error.message}`;
+  });
+</script>

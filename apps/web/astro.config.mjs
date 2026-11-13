@@ -59,6 +59,13 @@ export default defineConfig({
           target: 'http://127.0.0.1:3002',
           changeOrigin: true,
         },
+        '/api/comic': {
+          target: process.env.LOCAL_BACKEND === '1' || process.env.COMIC_LOCAL === '1'
+            ? 'http://127.0.0.1:3002'
+            : (process.env.COMIC_API_PROXY || 'https://www.lilnong.top'),
+          changeOrigin: true,
+          agent: process.env.LOCAL_BACKEND === '1' || process.env.COMIC_LOCAL === '1' ? undefined : proxyAgent,
+        },
         // Game & chat (poker/wander/chat). Set LOCAL_BACKEND=1 to redirect
         // to local services (poker :3003, wander :3004, chat :3005, api2 :3002).
         ...(process.env.LOCAL_BACKEND === '1'

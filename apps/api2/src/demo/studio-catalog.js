@@ -200,11 +200,12 @@ export const MODELS = [
     recommended: true,
     blurb: "文生视频质量最好，支持声音、时长和水印开关。",
     promptMax: 2000,
-    timeoutMs: 15 * 60_000,
+    // DashScope often finishes around 15–16 min for vertical/longer clips; keep margin.
+    timeoutMs: 30 * 60_000,
     pollMs: 8000,
     videoStyle: "resolution",
     params: [
-      selectParam("resolution", "分辨率", ["480P", "720P", "1080P"], "720P"),
+      selectParam("resolution", "分辨率", ["720P", "1080P"], "720P"),
       selectParam("ratio", "宽高比", ["16:9", "9:16", "1:1", "4:3", "3:4"], "16:9"),
       { key: "duration", label: "时长（秒）", type: "number", integer: true, min: 2, max: 15, step: 1, default: 5 },
       seedParam,
@@ -220,7 +221,7 @@ export const MODELS = [
     label: "HappyHorse 1.1",
     blurb: "另一条文生视频线，画幅比例更多。",
     promptMax: 2000,
-    timeoutMs: 15 * 60_000,
+    timeoutMs: 30 * 60_000,
     pollMs: 8000,
     videoStyle: "resolution",
     params: [
@@ -239,7 +240,7 @@ export const MODELS = [
     label: "Wan 2.6",
     blurb: "用具体像素尺寸而不是分辨率档位。",
     promptMax: 2000,
-    timeoutMs: 15 * 60_000,
+    timeoutMs: 30 * 60_000,
     pollMs: 8000,
     videoStyle: "size",
     params: [
@@ -257,7 +258,7 @@ export const MODELS = [
     label: "Wan 2.7 图生视频",
     blurb: "用一张首帧图生成视频，可选尾帧。图生视频里质量最好。",
     promptMax: 2000,
-    timeoutMs: 15 * 60_000,
+    timeoutMs: 30 * 60_000,
     pollMs: 8000,
     videoStyle: "resolution",
     videoInput: "i2v-media",
@@ -292,7 +293,7 @@ export const MODELS = [
     label: "HappyHorse 1.1 图生视频",
     blurb: "另一条图生视频线，用一张首帧图驱动。",
     promptMax: 2000,
-    timeoutMs: 15 * 60_000,
+    timeoutMs: 30 * 60_000,
     pollMs: 8000,
     videoStyle: "resolution",
     videoInput: "i2v-media",
@@ -318,18 +319,19 @@ export const MODELS = [
     kind: "video",
     api: "video",
     label: "Wan 2.7 参考生视频",
-    blurb: "用多张参考图保持主体，再按文字生成视频。",
-    promptMax: 2000,
-    timeoutMs: 15 * 60_000,
+    blurb: "多参考图保持主体。上传顺序即图1/图2；提示词可写「图1」或用 @ 插入。每人三视图请先拼成一张。",
+    promptMax: 5000,
+    timeoutMs: 30 * 60_000,
     pollMs: 8000,
     videoStyle: "resolution",
     videoInput: "r2v",
+    refMention: true,
     media: [
       imageSlot({
         label: "参考图",
         min: 1,
         max: 5,
-        help: "至少 1 张，最多 5 张。按上传顺序作为主体参考。",
+        help: "至少 1 张，最多 5 张。单图尽量一个主体；上传后预览会标图1、图2，提示词里 @ 可选。",
         requiredMessage: "参考生视频至少需要一张参考图",
       }),
     ],
@@ -510,7 +512,20 @@ export function sanitizeJobInput(kind, modelId, prompt, rawParams) {
       if (trimmed) params[spec.key] = trimmed;
     }
   }
-  return { model, prompt: text, params };
+  const promptOut = model.refMention ? expandRefMentions(text) : text;
+  return { model, prompt: promptOut, params };
+}
+
+/**
+ * Expand client sugar like `@1` / `@图1` / `@Image 1` into DashScope `图N`.
+ * Already-correct `图N` text is left untouched.
+ */
+export function expandRefMentions(prompt) {
+  if (typeof prompt !== "string" || !prompt) return prompt;
+  return prompt.replace(
+    /@(?:图|Image\s*)?(\d+)/gi,
+    (_match, num) => `图${Number(num)}`,
+  );
 }
 
 /**

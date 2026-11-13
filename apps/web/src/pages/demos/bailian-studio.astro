@@ -29,12 +29,19 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
         <span id="model-blurb" class="mt-1 text-xs opacity-60"></span>
       </label>
 
-      <label class="form-control">
+      <div id="media" class="flex flex-col gap-3"></div>
+
+      <label class="form-control relative">
         <span class="label-text font-semibold" id="prompt-label">内容</span>
         <textarea id="prompt" class="textarea textarea-bordered mt-1 w-full" rows="5" required></textarea>
+        <p id="mention-hint" class="mt-1 hidden text-xs opacity-60">输入 @ 可插入「图1」「图2」；提交时会转成百炼识别的写法。</p>
+        <ul
+          id="mention-menu"
+          class="menu absolute left-0 top-full z-20 mt-1 hidden max-h-56 w-full overflow-auto rounded-box border border-base-300 bg-base-100 p-1 shadow"
+          role="listbox"
+        ></ul>
       </label>
 
-      <div id="media" class="flex flex-col gap-3"></div>
       <div id="params" class="flex flex-col gap-3"></div>
       <p id="watermark-note" class="hidden text-xs opacity-60"></p>
 
@@ -62,6 +69,8 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
   const mediaEl = document.getElementById("media");
   const paramsEl = document.getElementById("params");
   const watermarkNote = document.getElementById("watermark-note");
+  const mentionHint = document.getElementById("mention-hint");
+  const mentionMenu = document.getElementById("mention-menu");
   const form = document.getElementById("studio-form");
   const submitBtn = document.getElementById("submit");
   const formStatus = document.getElementById("form-status");
@@ -76,6 +85,8 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
   let pollTimer = 0;
   /** @type {Map<string, string[]>} */
   let pendingFiles = new Map();
+  let mentionActive = null;
+  let mentionIndex = 0;
 
   function modelsOf(nextKind) {
     return catalog.models.filter((model) => model.kind === nextKind);
@@ -83,6 +94,18 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 
   function currentModel() {
     return modelsOf(kind).find((model) => model.id === modelSelect.value) || modelsOf(kind)[0];
+  }
+
+  function usesRefMention(model = currentModel()) {
+    return Boolean(model?.refMention || model?.videoInput === "r2v");
+  }
+
+  function refImageUrls() {
+    return pendingFiles.get("images") || [];
+  }
+
+  function expandRefMentions(text) {
+    return String(text || "").replace(/@(?:图|Image\s*)?(\d+)/gi, (_m, num) => `图${Number(num)}`);
   }
 
   function field(spec) {
@@ -152,19 +175,143 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 
   function renderSlotPreviews(slot, host) {
     host.replaceChildren();
-    for (const url of pendingFiles.get(slot.key) || []) {
+    const urls = pendingFiles.get(slot.key) || [];
+    const labelRefs = usesRefMention() && slot.key === "images";
+    urls.forEach((url, index) => {
+      const wrap = document.createElement("button");
+      wrap.type = "button";
+      wrap.className = "relative block";
+      if (labelRefs) {
+        wrap.title = `插入图${index + 1}`;
+        wrap.addEventListener("click", () => insertRefMention(index + 1));
+      }
       const img = document.createElement("img");
       img.src = url;
-      img.alt = slot.label;
+      img.alt = labelRefs ? `图${index + 1}` : slot.label;
       img.className = "h-16 w-16 rounded-box bg-base-100 object-cover";
-      host.append(img);
+      wrap.append(img);
+      if (labelRefs) {
+        const badge = document.createElement("span");
+        badge.className = "badge badge-neutral badge-xs absolute left-1 top-1";
+        badge.textContent = `图${index + 1}`;
+        wrap.append(badge);
+      }
+      host.append(wrap);
+    });
+  }
+
+  function hideMentionMenu() {
+    mentionActive = null;
+    mentionIndex = 0;
+    mentionMenu.classList.add("hidden");
+    mentionMenu.replaceChildren();
+  }
+
+  function filteredMentions(query) {
+    const urls = refImageUrls();
+    const q = String(query || "").trim().toLowerCase();
+    return urls
+      .map((url, index) => ({ index: index + 1, url, label: `图${index + 1}` }))
+      .filter((item) => {
+        if (!q) return true;
+        return item.label.toLowerCase().includes(q) || String(item.index).includes(q);
+      });
+  }
+
+  function renderMentionMenu(items) {
+    mentionMenu.replaceChildren();
+    if (!items.length) {
+      hideMentionMenu();
+      return;
     }
+    items.forEach((item, idx) => {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `flex items-center gap-2 ${idx === mentionIndex ? "active" : ""}`;
+      btn.setAttribute("role", "option");
+      const thumb = document.createElement("img");
+      thumb.src = item.url;
+      thumb.alt = item.label;
+      thumb.className = "h-8 w-8 rounded object-cover";
+      const text = document.createElement("span");
+      text.textContent = item.label;
+      btn.append(thumb, text);
+      btn.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        applyMention(item.index);
+      });
+      li.append(btn);
+      mentionMenu.append(li);
+    });
+    mentionMenu.classList.remove("hidden");
+  }
+
+  function findMentionAtCursor() {
+    if (!usesRefMention() || !refImageUrls().length) return null;
+    const value = promptEl.value;
+    const cursor = promptEl.selectionStart ?? value.length;
+    const before = value.slice(0, cursor);
+    const match = before.match(/@([^\s@]*)$/);
+    if (!match) return null;
+    return {
+      start: cursor - match[0].length,
+      end: cursor,
+      query: match[1] || "",
+    };
+  }
+
+  function syncMentionMenu() {
+    const active = findMentionAtCursor();
+    if (!active) {
+      hideMentionMenu();
+      return;
+    }
+    mentionActive = active;
+    const items = filteredMentions(active.query);
+    if (!items.length) {
+      hideMentionMenu();
+      return;
+    }
+    mentionIndex = Math.min(mentionIndex, items.length - 1);
+    renderMentionMenu(items);
+  }
+
+  function applyMention(num) {
+    const active = mentionActive || findMentionAtCursor();
+    const token = `图${num}`;
+    if (active) {
+      const value = promptEl.value;
+      promptEl.value = `${value.slice(0, active.start)}${token}${value.slice(active.end)}`;
+      const next = active.start + token.length;
+      promptEl.setSelectionRange(next, next);
+    } else {
+      insertRefMention(num);
+      return;
+    }
+    hideMentionMenu();
+    promptEl.focus();
+    saveForm();
+  }
+
+  function insertRefMention(num) {
+    const token = `图${num}`;
+    const value = promptEl.value;
+    const start = promptEl.selectionStart ?? value.length;
+    const end = promptEl.selectionEnd ?? value.length;
+    promptEl.value = `${value.slice(0, start)}${token}${value.slice(end)}`;
+    const next = start + token.length;
+    promptEl.focus();
+    promptEl.setSelectionRange(next, next);
+    hideMentionMenu();
+    saveForm();
   }
 
   function renderMedia() {
     const model = currentModel();
     pendingFiles = new Map();
     mediaEl.replaceChildren();
+    hideMentionMenu();
     for (const slot of model?.media || []) {
       pendingFiles.set(slot.key, []);
       const wrap = document.createElement("label");
@@ -223,7 +370,12 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
     if (!model) return;
     modelBlurb.textContent = model.blurb || "";
     const kindMeta = catalog.kinds.find((item) => item.id === kind);
-    promptEl.placeholder = kindMeta?.placeholder || "";
+    if (usesRefMention(model)) {
+      promptEl.placeholder = "例如：图1的女孩和图2的男孩在咖啡厅对话。也可输入 @ 选择参考图。";
+    } else {
+      promptEl.placeholder = kindMeta?.placeholder || "";
+    }
+    mentionHint.classList.toggle("hidden", !usesRefMention(model));
     for (const spec of model.params) paramsEl.append(field(spec));
     const hasWatermark = model.params.some((spec) => spec.key === "watermark");
     watermarkNote.classList.toggle("hidden", hasWatermark);
@@ -364,7 +516,7 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
         const video = document.createElement("video");
         video.src = file.url;
         video.controls = true;
-        video.className = "w-full rounded-box bg-black";
+        video.className = "max-h-80 max-w-md rounded-box bg-black object-contain";
         host.append(video);
       } else if (file.mime.startsWith("audio/")) {
         const audio = document.createElement("audio");
@@ -469,7 +621,7 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
         body: JSON.stringify({
           kind,
           model: model.id,
-          prompt: promptEl.value,
+          prompt: usesRefMention(model) ? expandRefMentions(promptEl.value) : promptEl.value,
           params: readParams(),
           media: readMedia(),
         }),
@@ -492,7 +644,39 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
     renderParams();
     saveForm();
   });
-  promptEl.addEventListener("input", saveForm);
+  promptEl.addEventListener("input", () => {
+    saveForm();
+    syncMentionMenu();
+  });
+  promptEl.addEventListener("keydown", (event) => {
+    if (mentionMenu.classList.contains("hidden")) return;
+    const items = filteredMentions(mentionActive?.query || "");
+    if (!items.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      mentionIndex = (mentionIndex + 1) % items.length;
+      renderMentionMenu(items);
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      mentionIndex = (mentionIndex - 1 + items.length) % items.length;
+      renderMentionMenu(items);
+      return;
+    }
+    if (event.key === "Enter" || event.key === "Tab") {
+      event.preventDefault();
+      applyMention(items[mentionIndex].index);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      hideMentionMenu();
+    }
+  });
+  promptEl.addEventListener("blur", () => {
+    setTimeout(hideMentionMenu, 120);
+  });
   document.getElementById("refresh").addEventListener("click", () => loadJobs());
 
   const saved = loadForm();

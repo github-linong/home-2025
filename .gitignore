@@ -23,6 +23,14 @@ apps/api/assets/fonts/*
 !apps/api/assets/fonts/font.ttf
 !apps/api/assets/fonts/.gitkeep
 
+# Browser TTS model weights — OSS static/models/ (sync: npm run sync:models:from-oss)
+apps/web/public/models/kitten/
+apps/web/public/models/kokoro/
+apps/web/public/models/sanotts/
+
+# Local image-gen scratch — OSS private/generated-images/
+generated-images/
+
 # JSRUN raw downloads (restore with: npm run download:jsrun)
 scripts/data/jsrun/snippets/
 scripts/data/jsrun/state.json

@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<title>浏览器 TTS 对比测试</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --border: #e5e7eb;
+    --border-strong: #d1d5db;
+    --text: #1a1a1a;
+    --text-2: #6b7280;
+    --text-3: #9ca3af;
+    --accent: #2563eb;
+    --ok: #16a34a;
+    --warn: #b45309;
+    --err: #dc2626;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  main { max-width: 900px; margin: 0 auto; padding: 28px 20px 60px; }
+
+  header h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+  header p { margin: 0; color: var(--text-2); font-size: 13px; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-top: 16px;
+  }
+
+  textarea {
+    width: 100%;
+    min-height: 72px;
+    resize: vertical;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font: 14px/1.6 inherit;
+    color: var(--text);
+    background: #fff;
+  }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .samples { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .samples .label { color: var(--text-3); font-size: 12px; margin-right: 2px; }
+  .chip {
+    border: 1px solid var(--border-strong);
+    background: #fff;
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-size: 12px;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+
+  .engine { display: flex; align-items: center; gap: 14px; }
+  .engine + .engine { border-top: 1px solid var(--border); margin-top: 0; border-radius: 0; }
+  .engine .meta { flex: 0 0 200px; }
+  .engine .name { font-weight: 600; font-size: 14px; }
+  .engine .tags { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .tag {
+    font-size: 11px;
+    color: var(--text-2);
+    background: #f3f4f6;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    white-space: nowrap;
+  }
+  .engine .ctl { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  select {
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font: inherit;
+    color: var(--text);
+    background: #fff;
+    max-width: 220px;
+  }
+  button.run {
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    border-radius: 8px;
+    padding: 8px 18px;
+    font: 500 14px/1 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button.run:hover { filter: brightness(1.05); }
+  button.run:disabled { background: #c7d2fe; cursor: not-allowed; }
+  .status { font-size: 12px; min-width: 110px; }
+  .status .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
+  .status.idle { color: var(--text-3); }
+  .status.idle .dot { background: #d1d5db; }
+  .status.loading { color: var(--warn); }
+  .status.loading .dot { background: #f59e0b; }
+  .status.ok { color: var(--ok); }
+  .status.ok .dot { background: var(--ok); }
+  .status.err { color: var(--err); }
+  .status.err .dot { background: var(--err); }
+  .cost { font: 12px var(--mono); color: var(--text-2); white-space: nowrap; }
+
+  .foot { margin-top: 18px; font-size: 12px; color: var(--text-3); line-height: 1.7; }
+  .foot a { color: var(--text-2); }
+  .foot b { color: var(--text-2); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>浏览器 TTS 对比测试</h1>
+    <p>同一段文本，逐一听不同方案的中英文合成效果。全程本地运行，文本不上传。</p>
+  </header>
+
+  <section class="card" style="margin-top:14px">
+    <textarea id="text" placeholder="输入要合成的文本…"></textarea>
+    <div class="samples">
+      <span class="label">样例：</span>
+      <button class="chip" data-t="zh">纯中文</button>
+      <button class="chip" data-t="mix">中英混读</button>
+      <button class="chip" data-t="en">纯英文</button>
+    </div>
+  </section>
+
+  <section class="card engine-list" id="engines">
+    <!-- 引擎 1：系统语音 -->
+    <div class="card engine" id="engine-sys">
+      <div class="meta">
+        <div class="name">系统语音</div>
+        <div class="tags"><span class="tag">Web Speech API</span><span class="tag">零下载</span><span class="tag">中/英</span></div>
+      </div>
+      <div class="ctl">
+        <select id="sys-voice"><option value="">加载系统语音…</option></select>
+        <button class="run" id="sys-run">合成播放</button>
+        <span class="status idle" id="sys-status"><span class="dot"></span>待命</span>
+        <span class="cost" id="sys-cost"></span>
+      </div>
+    </div>
+
+    <!-- 引擎 2：sanoTTS -->
+    <div class="card engine" id="engine-sanotts">
+      <div class="meta">
+        <div class="name">sanoTTS</div>
+        <div class="tags"><span class="tag">WASM 纯 CPU</span><span class="tag">0.3–2.3M 参数</span><span class="tag">GPL-3.0</span></div>
+      </div>
+      <div class="ctl">
+        <select id="sano-voice">
+          <optgroup label="中文">
+            <option value="chinese">中文 · chinese（1.50M）</option>
+          </optgroup>
+          <optgroup label="英文">
+            <option value="amy">英文 · amy（1.46M）</option>
+            <option value="heart">英文 · heart（2.27M，24kHz）</option>
+            <option value="heartnano">英文 · heart-nano（294k，极轻）</option>
+            <option value="kristin">英文 · kristin（1.40M）</option>
+            <option value="hfc">英文 · hfc（1.83M）</option>
+          </optgroup>
+        </select>
+        <button class="run" id="sano-run">合成播放</button>
+        <span class="status idle" id="sano-status"><span class="dot"></span>待命</span>
+        <span class="cost" id="sano-cost"></span>
+      </div>
+    </div>
+
+    <!-- 引擎 3：Kokoro -->
+    <div class="card engine" id="engine-kokoro">
+      <div class="meta">
+        <div class="name">Kokoro-82M</div>
+        <div class="tags"><span class="tag">英文</span><span class="tag">82M</span><span class="tag">Apache-2.0</span><span class="tag">ONNX+WASM</span></div>
+      </div>
+      <div class="ctl">
+        <select id="kokoro-voice">
+          <option value="af_heart">af_heart（美·女）</option>
+          <option value="af_bella">af_bella（美·女）</option>
+          <option value="af_nicole">af_nicole（美·女）</option>
+          <option value="af_sky">af_sky（美·女）</option>
+        </select>
+        <button class="run" id="kokoro-run">合成播放</button>
+        <span class="status idle" id="kokoro-status"><span class="dot"></span>待命</span>
+        <span class="cost" id="kokoro-cost"></span>
+      </div>
+    </div>
+
+    <!-- 引擎 4：Kitten TTS -->
+    <div class="card engine" id="engine-kitten">
+      <div class="meta">
+        <div class="name">Kitten TTS</div>
+        <div class="tags"><span class="tag">英文</span><span class="tag">15–80M</span><span class="tag">WebGPU</span></div>
+      </div>
+      <div class="ctl">
+        <select id="kitten-voice">
+          <option value="Bella">Bella（女）</option>
+          <option value="Luna">Luna（女）</option>
+          <option value="Rosie">Rosie（女）</option>
+          <option value="Leo">Leo（男）</option>
+        </select>
+        <select id="kitten-model">
+          <option value="nano">nano · 15M</option>
+          <option value="micro">micro · 40M</option>
+          <option value="mini">mini · 80M</option>
+        </select>
+        <button class="run" id="kitten-run">合成播放</button>
+        <span class="status idle" id="kitten-status"><span class="dot"></span>待命</span>
+        <span class="cost" id="kitten-cost"></span>
+      </div>
+    </div>
+
+    <!-- 引擎 5：Hojo（外链） -->
+    <div class="card engine" id="engine-hojo">
+      <div class="meta">
+        <div class="name">Hojo TTS Light</div>
+        <div class="tags"><span class="tag">中英最佳</span><span class="tag">80M</span><span class="tag">Apache-2.0</span><span class="tag">接入重</span></div>
+      </div>
+      <div class="ctl">
+        <span class="status idle" style="color:var(--text-2)"><span class="dot" style="background:#9ca3af"></span>需 ONNX Runtime Web + WebGPU，未内置</span>
+        <a class="chip" style="text-decoration:none" href="https://video-editor.ai-creator.top" target="_blank" rel="noopener">打开 Timeline Studio 体验 ↗</a>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <b>说明</b>：① 系统语音依赖操作系统语音包（macOS 有中文「婷婷」、英文「Samantha」等）。② sanoTTS / Kokoro / Kitten 的模型权重已本地化到本站 /models/ 目录，首次合成时从本站加载并缓存，不再依赖 Hugging Face / hf-mirror。③ 引擎 JS/WASM 运行库仍从 esm.sh CDN 按需加载。④ sanoTTS 中文走 espeak-cmn（旧版），官方 demo 的新版 pinyin 中文（chinese-xiaoya）效果更好，可到
+    <a href="https://ampixa.github.io/sanoTTS" target="_blank" rel="noopener">官方 demo</a> 试听。⑤ Kitten 需要 WebGPU 支持（Chrome/Edge 113+）。
+  </footer>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const textEl = $('text');
+
+// ---------- 关键：把 HF 模型请求重定向到本地 /models/（权重已本地化） ----------
+// Kokoro / Kitten 的模型权重已下载到 apps/web/public/models/，这里把 HF 的
+// resolve 链接映射到本地，服务器/浏览器都不再依赖 huggingface.co 或 hf-mirror。
+const MODEL_BASE = (location.origin || '') + '/models';
+const _origFetch = window.fetch.bind(window);
+function localizeModelUrl(url) {
+  // https://<host>/<org>/<repo>/resolve/<rev>/<file>  →  MODEL_BASE/<特判路径>/<file>
+  const m = url.match(/^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/resolve\/(?:main|[0-9a-f]{40})\/(.+)$/);
+  if (!m) return url;
+  const repo = m[1], file = m[2];
+  if (repo === 'onnx-community/Kokoro-82M-v1.0-ONNX') return MODEL_BASE + '/kokoro/' + file;
+  const km = repo.match(/^KittenML\/kitten-tts-(nano|micro|mini)/);
+  if (km) return MODEL_BASE + '/kitten/' + km[1] + '/' + file;
+  return MODEL_BASE + '/' + repo + '/' + file;
+}
+window.fetch = function (input, init) {
+  if (typeof input === 'string') {
+    const l = localizeModelUrl(input);
+    if (l !== input) input = l;
+  } else if (input && typeof input === 'object' && input.url) {
+    const l = localizeModelUrl(input.url);
+    if (l !== input.url) input = new Request(l, input);
+  }
+  return _origFetch(input, init);
+};
+
+// ---------- 样例文本 ----------
+const SAMPLES = {
+  zh: '你好，欢迎体验浏览器本地语音合成。这是一段用于对比不同方案效果的中文测试文本。',
+  mix: '今天我们聊聊 WebAssembly 和 WebGPU 在浏览器里的性能表现，效果非常明显。',
+  en: 'Hello, this is a browser-based text-to-speech comparison test. Let us hear the difference.',
+};
+document.querySelectorAll('.chip[data-t]').forEach((b) => {
+  b.addEventListener('click', () => { textEl.value = SAMPLES[b.dataset.t]; });
+});
+if (!textEl.value) textEl.value = SAMPLES.mix;
+
+// ---------- 通用：共享 AudioContext ----------
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function playPCM(samples, sampleRate) {
+  const ctx = ensureAudio();
+  const buf = ctx.createBuffer(1, samples.length, sampleRate);
+  buf.getChannelData(0).set(samples);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  src.start();
+}
+function setStatus(el, cls, text) { el.className = 'status ' + cls; el.innerHTML = `<span class="dot"></span>${text}`; }
+
+// ---------- 引擎 1：系统语音 ----------
+const sysVoiceSel = $('sys-voice');
+let sysVoices = [];
+function refreshSysVoices() {
+  sysVoices = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+  const zh = sysVoices.filter((v) => /^zh/i.test(v.lang));
+  const en = sysVoices.filter((v) => /^en/i.test(v.lang));
+  const pick = zh[0] || en[0] || sysVoices[0];
+  sysVoiceSel.innerHTML = '';
+  const opt = (v) => { const o = document.createElement('option'); o.value = v.name; o.textContent = `${v.name}（${v.lang}）`; return o; };
+  if (zh.length) { const g = document.createElement('optgroup'); g.label = '中文'; zh.forEach((v) => g.appendChild(opt(v))); sysVoiceSel.appendChild(g); }
+  if (en.length) { const g = document.createElement('optgroup'); g.label = '英文'; en.forEach((v) => g.appendChild(opt(v))); sysVoiceSel.appendChild(g); }
+  if (pick) sysVoiceSel.value = pick.name;
+  if (!sysVoices.length) sysVoiceSel.innerHTML = '<option value="">未检测到系统语音</option>';
+}
+if (window.speechSynthesis) {
+  refreshSysVoices();
+  speechSynthesis.onvoiceschanged = refreshSysVoices;
+}
+$('sys-run').addEventListener('click', () => {
+  const text = textEl.value.trim();
+  const st = $('sys-status'), cost = $('sys-cost');
+  if (!text) { setStatus(st, 'err', '请先输入文本'); return; }
+  if (!window.speechSynthesis) { setStatus(st, 'err', '浏览器不支持'); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const v = sysVoices.find((x) => x.name === sysVoiceSel.value);
+  if (v) u.voice = v;
+  const t0 = performance.now();
+  setStatus(st, 'loading', '播放中…');
+  cost.textContent = '';
+  u.onend = () => { setStatus(st, 'ok', '完成'); cost.textContent = `播放 ${((performance.now() - t0) / 1000).toFixed(1)}s`; };
+  u.onerror = () => setStatus(st, 'err', '播放失败');
+  speechSynthesis.speak(u);
+});
+
+// ---------- 引擎 2：sanoTTS ----------
+let sanoTTS = null, sanoLoading = false;
+async function ensureSanoTTS() {
+  if (sanoTTS) return sanoTTS;
+  if (sanoLoading) throw new Error('加载中');
+  sanoLoading = true;
+  const mod = await import('https://esm.sh/sanotts-web');
+  sanoTTS = await mod.SanoTTS.load({ assetBase: MODEL_BASE + '/sanotts/' });
+  return sanoTTS;
+}
+$('sano-run').addEventListener('click', async () => {
+  const text = textEl.value.trim();
+  const voice = $('sano-voice').value;
+  const btn = $('sano-run'), st = $('sano-status'), cost = $('sano-cost');
+  if (!text) { setStatus(st, 'err', '请先输入文本'); return; }
+  btn.disabled = true;
+  try {
+    setStatus(st, 'loading', '加载模型…');
+    const t0 = performance.now();
+    const tts = await ensureSanoTTS();
+    setStatus(st, 'loading', '合成中…');
+    const result = await tts.synthesize(text, {
+      voice,
+      voiceBase: MODEL_BASE + '/sanotts/',
+    });
+    playPCM(result.samples, result.sampleRate);
+    setStatus(st, 'ok', '完成');
+    cost.textContent = `合成 ${Math.round(result.elapsedMs)}ms · 总 ${Math.round(performance.now() - t0)}ms`;
+  } catch (e) {
+    console.error(e);
+    setStatus(st, 'err', '失败');
+    cost.textContent = '模型加载失败，可到官方 demo 试听';
+    sanoTTS = null; sanoLoading = false;
+  } finally { btn.disabled = false; }
+});
+
+// ---------- 引擎 3：Kokoro-82M ----------
+let kokoroTTS = null, kokoroLoading = false;
+async function ensureKokoro() {
+  if (kokoroTTS) return kokoroTTS;
+  if (kokoroLoading) throw new Error('加载中');
+  kokoroLoading = true;
+  const mod = await import('https://esm.sh/kokoro-js');
+  kokoroTTS = await mod.KokoroTTS.from_pretrained(
+    'onnx-community/Kokoro-82M-v1.0-ONNX',
+    { dtype: 'q8', device: 'wasm' },
+  );
+  return kokoroTTS;
+}
+$('kokoro-run').addEventListener('click', async () => {
+  const text = textEl.value.trim();
+  const voice = $('kokoro-voice').value;
+  const btn = $('kokoro-run'), st = $('kokoro-status'), cost = $('kokoro-cost');
+  if (!text) { setStatus(st, 'err', '请先输入文本'); return; }
+  btn.disabled = true;
+  try {
+    setStatus(st, 'loading', '加载模型…');
+    const t0 = performance.now();
+    const tts = await ensureKokoro();
+    setStatus(st, 'loading', '合成中…');
+    const audio = await tts.generate(text, { voice });
+    playPCM(audio.audio, audio.sampling_rate);
+    setStatus(st, 'ok', '完成');
+    cost.textContent = `总 ${Math.round(performance.now() - t0)}ms`;
+  } catch (e) {
+    console.error(e);
+    setStatus(st, 'err', '失败');
+    cost.textContent = '加载/合成失败（模型较大，请重试）';
+    kokoroTTS = null; kokoroLoading = false;
+  } finally { btn.disabled = false; }
+});
+
+// ---------- 引擎 4：Kitten TTS ----------
+$('kitten-run').addEventListener('click', async () => {
+  const text = textEl.value.trim();
+  const voice = $('kitten-voice').value;
+  const model = $('kitten-model').value;
+  const btn = $('kitten-run'), st = $('kitten-status'), cost = $('kitten-cost');
+  if (!text) { setStatus(st, 'err', '请先输入文本'); return; }
+  if (!navigator.gpu) { setStatus(st, 'err', '需 WebGPU'); cost.textContent = '当前浏览器不支持 WebGPU'; return; }
+  btn.disabled = true;
+  try {
+    setStatus(st, 'loading', '加载模型…');
+    const t0 = performance.now();
+    const mod = await import('https://esm.sh/@anudit/kitten-tts-webgpu');
+    setStatus(st, 'loading', '合成中…');
+    const blob = await mod.textToSpeech(text, { voice, model });
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.onended = () => URL.revokeObjectURL(url);
+    audio.play();
+    setStatus(st, 'ok', '完成');
+    cost.textContent = `总 ${Math.round(performance.now() - t0)}ms`;
+  } catch (e) {
+    console.error(e);
+    setStatus(st, 'err', '失败');
+    cost.textContent = '需 WebGPU 且首次下载较大';
+  } finally { btn.disabled = false; }
+});
+</script>
+</body>
+</html>

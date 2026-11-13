@@ -69,7 +69,11 @@ export function extractAudioUrl(output) {
 }
 
 function messageOf(error) {
-  return String(error?.message || "request failed").slice(0, 500);
+  const raw = String(error?.message || "request failed");
+  if (/aborted due to timeout|TimeoutError|The operation was aborted/i.test(raw)) {
+    return "提交百炼超时。多张参考图已改为先上传再提交；请再试一次，或把单张压到更小。";
+  }
+  return raw.slice(0, 500);
 }
 
 function retryableError(message) {
@@ -174,7 +178,8 @@ export function buildUpstream(model, prompt, params, media = {}) {
   if (typeof params.watermark === "boolean") parameters.watermark = params.watermark;
   return {
     url: VIDEO_URL,
-    timeoutMs: 30_000,
+    // Submit can include OSS resolve + multi-ref payloads; 30s was too tight.
+    timeoutMs: 180_000,
     asyncTask: true,
     body: { model: model.id, input, parameters },
   };
@@ -304,7 +309,7 @@ export function createStudioRunner({
     if (model.api === "video" && (media.images?.length || media.lastFrame?.length)) {
       const resolved = await resolveMediaFields(
         { images: media.images || [], lastFrame: media.lastFrame || [] },
-        { apiKey: apiKey(), modelId: model.id, fetchImpl },
+        { apiKey: apiKey(), modelId: model.id, fetchImpl, forceOss: true },
       );
       media = {
         images: resolved.fields.images,
@@ -317,12 +322,20 @@ export function createStudioRunner({
       ...(upstream.asyncTask ? { "X-DashScope-Async": "enable" } : {}),
       ...(usedOss ? { "X-DashScope-OssResourceResolve": "enable" } : {}),
     });
-    const response = await fetchImpl(upstream.url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(upstream.body),
-      signal: AbortSignal.timeout(upstream.timeoutMs),
-    });
+    let response;
+    try {
+      response = await fetchImpl(upstream.url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(upstream.body),
+        signal: AbortSignal.timeout(upstream.timeoutMs),
+      });
+    } catch (error) {
+      if (/aborted due to timeout|TimeoutError|The operation was aborted/i.test(error?.message || "")) {
+        throw new Error(messageOf(error));
+      }
+      throw error;
+    }
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 300);
       throw new Error(`DashScope HTTP ${response.status}: ${detail}`);

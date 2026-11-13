@@ -5,7 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import express from "express";
-import { findModel, recommendedModel, sanitizeJobInput, sanitizeMedia } from "../src/demo/studio-catalog.js";
+import {
+  expandRefMentions,
+  findModel,
+  recommendedModel,
+  sanitizeJobInput,
+  sanitizeMedia,
+} from "../src/demo/studio-catalog.js";
 import { createStudioRouter } from "../src/demo/studio-routes.js";
 import { createStudioStore } from "../src/demo/studio-store.js";
 import { buildUpstream, normalizeAliyunUrl } from "../src/demo/studio-runner.js";
@@ -136,6 +142,18 @@ describe("studio catalog", () => {
     assert.equal(sanitizeMedia(edit, {}).error, "invalid_media");
     assert.equal(sanitizeMedia(i2v, {}).error, "invalid_media");
     assert.equal(sanitizeMedia(pro, { images: [TINY_PNG] }).mediaCount.images, 1);
+  });
+
+  it("expands @ sugar into 图N for r2v prompts", () => {
+    assert.equal(expandRefMentions("@1和@图2在@Image 3里"), "图1和图2在图3里");
+    const sanitized = sanitizeJobInput(
+      "video",
+      "wan2.7-r2v-2026-06-12",
+      "@1的女孩和@2的男孩对话",
+      {},
+    );
+    assert.equal(sanitized.prompt, "图1的女孩和图2的男孩对话");
+    assert.equal(findModel("video", "wan2.7-r2v-2026-06-12").refMention, true);
   });
 });
 
@@ -299,14 +317,31 @@ describe("studio jobs", () => {
     }
   });
 
-  it("forwards reference images for image and i2v jobs without OSS for tiny data URLs", async () => {
+  it("keeps tiny data URLs for image jobs but OSS-uploads video refs", async () => {
     const bodies = [];
     const headers = [];
     const { router, dataDir } = await makeRouter(async (url, init) => {
+      const href = String(url);
+      if (href.includes("/uploads") && href.includes("getPolicy")) {
+        return jsonResponse({
+          data: {
+            upload_host: "https://oss.example/upload",
+            upload_dir: "dashscope-instant/test",
+            oss_access_key_id: "ak",
+            signature: "sig",
+            policy: "pol",
+            x_oss_object_acl: "private",
+            x_oss_forbid_overwrite: "true",
+          },
+        });
+      }
+      if (href.includes("oss.example/upload")) {
+        return new Response("", { status: 200 });
+      }
       if (init?.method === "POST") {
         bodies.push(JSON.parse(init.body));
         headers.push(init.headers);
-        if (String(url).includes("video-synthesis")) {
+        if (href.includes("video-synthesis")) {
           return jsonResponse({
             output: { task_id: "task-i2v", task_status: "PENDING" },
           });
@@ -374,12 +409,11 @@ describe("studio jobs", () => {
         assert.deepEqual(imageBody.input.reference_images, [TINY_PNG]);
         assert.equal(editBody.parameters.enable_interleave, false);
         assert.equal(editBody.input.messages[0].content[1].image, TINY_PNG);
-        assert.deepEqual(videoBody.input.media, [{ type: "first_frame", url: TINY_PNG }]);
+        assert.match(videoBody.input.media[0].url, /^oss:\/\//);
+        assert.equal(videoBody.input.media[0].type, "first_frame");
         assert.equal(videoBody.parameters.watermark, false);
-        assert.equal(
-          headers.every((item) => !item["X-DashScope-OssResourceResolve"]),
-          true,
-        );
+        const videoHeaders = headers.find((_, index) => bodies[index]?.model === "wan2.7-i2v");
+        assert.equal(videoHeaders["X-DashScope-OssResourceResolve"], "enable");
 
         const listed = await (await fetch(`${url}/jobs`)).json();
         const stored = listed.jobs.find((job) => job.model === "wan2.7-image-pro");

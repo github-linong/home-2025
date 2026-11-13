@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   mediaNeedsOssUpload,
   parseDataUrl,
+  resolveMediaUrl,
   validateVideoMedia,
 } from "../src/demo/dashscope-upload.js";
 
@@ -26,6 +27,48 @@ describe("dashscope-upload helpers", () => {
       ),
       false,
     );
+  });
+
+  it("forceOss uploads tiny image data URLs", async () => {
+    const png1x1 =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      calls.push({ url: String(url), method: init?.method || "GET" });
+      if (String(url).includes("getPolicy")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              upload_host: "https://oss.example/upload",
+              upload_dir: "dashscope-instant/test",
+              oss_access_key_id: "ak",
+              signature: "sig",
+              policy: "pol",
+              x_oss_object_acl: "private",
+              x_oss_forbid_overwrite: "true",
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("", { status: 200 });
+    };
+    const kept = await resolveMediaUrl(png1x1, {
+      apiKey: "k",
+      modelId: "wan2.7-i2v",
+      fetchImpl,
+    });
+    assert.equal(kept.usedOss, false);
+    assert.equal(kept.url, png1x1);
+    const forced = await resolveMediaUrl(png1x1, {
+      apiKey: "k",
+      modelId: "wan2.7-i2v",
+      fetchImpl,
+      forceOss: true,
+    });
+    assert.equal(forced.usedOss, true);
+    assert.match(forced.url, /^oss:\/\/dashscope-instant\/test\//);
+    assert.equal(calls.some((item) => item.url.includes("getPolicy")), true);
   });
 
   it("validateVideoMedia requires first frame for i2v", () => {

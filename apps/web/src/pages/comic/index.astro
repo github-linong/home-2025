@@ -1,0 +1,29 @@
+---
+/**
+ * Standalone-friendly entry for independent-domain deploys.
+ * Point the comic domain at this app and rewrite `/` → `/comic/`,
+ * or open `/comic/` directly. API base: PUBLIC_COMIC_API_BASE (default /api/comic).
+ */
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+const apiBase = import.meta.env.PUBLIC_COMIC_API_BASE || "/api/comic";
+---
+
+<BaseLayout
+  title="AI 漫剧工作台"
+  description="独立部署入口：竖屏短视频漫剧半自动工作台。"
+  mainClass="p-0 w-full max-w-none"
+  includeSidebar={false}
+>
+  <meta http-equiv="refresh" content="0;url=/demos/comic-studio?standalone=1" />
+  <div class="flex min-h-[60vh] flex-col items-center justify-center gap-3 p-8">
+    <p class="text-lg font-semibold">AI 漫剧工作台</p>
+    <p class="text-sm opacity-70">正在进入工作台…</p>
+    <a class="btn btn-primary btn-sm" href="/demos/comic-studio?standalone=1">打开工作台</a>
+    <p class="max-w-md text-center text-xs opacity-50">
+      API：<code>{apiBase}</code>。独立域名把站点根指到 <code>/comic/</code>（或直接 rewrite 到
+      <code>/demos/comic-studio?standalone=1</code>），并设置
+      <code>PUBLIC_COMIC_API_BASE</code>。
+    </p>
+  </div>
+</BaseLayout>
