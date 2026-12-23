@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>《大侠》剧情资料</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1 id="page-title">《大侠》剧情资料</h1>
+      <p class="intro" id="page-intro"></p>
+      <p class="hint">文字可以直接改。点保存后，刷新页面仍会读出上次保存的内容。资料只存在这台浏览器里。</p>
+    </header>
+
+    <nav id="section-nav" aria-label="资料分区"></nav>
+
+    <div class="toolbar">
+      <button type="button" id="save-btn">保存</button>
+      <button type="button" id="reset-btn">恢复初始资料</button>
+      <span id="save-status" role="status"></span>
+    </div>
+
+    <main id="notes"></main>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

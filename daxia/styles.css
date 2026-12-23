@@ -1,0 +1,95 @@
+:root {
+  color: #1c1c1c;
+  background: #f6f4ef;
+  font-family: "Songti SC", "Noto Serif SC", "Source Han Serif SC", serif;
+  line-height: 1.6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 52rem;
+  padding: 1.5rem 1rem 4rem;
+}
+
+header h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.intro,
+.hint,
+#save-status {
+  margin: 0.4rem 0;
+  color: #444;
+  font-size: 0.95rem;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+nav a {
+  color: #1c1c1c;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 1rem 0 1.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid #d8d2c6;
+  border-bottom: 1px solid #d8d2c6;
+  position: sticky;
+  top: 0;
+  background: #f6f4ef;
+}
+
+button {
+  font: inherit;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid #1c1c1c;
+  background: #fff;
+  cursor: pointer;
+}
+
+.note-section {
+  margin: 2rem 0;
+}
+
+.note-section h2 {
+  margin: 0 0 1rem;
+  font-size: 1.3rem;
+}
+
+.note-card {
+  margin: 0 0 1.25rem;
+}
+
+.note-card label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-weight: 700;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+  min-height: 6rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid #c8c2b6;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  overflow: hidden;
+  resize: vertical;
+}
