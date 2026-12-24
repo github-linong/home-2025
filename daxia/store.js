@@ -3,6 +3,12 @@
  * Persists in localStorage so edits survive refresh on the same origin.
  */
 
+import {
+  CHARACTER_FIELD_IDS,
+  CONTENT_VERSION,
+  PREVIOUS_CHARACTER_BODIES,
+} from "./seed.js";
+
 export const STORAGE_KEY = "daxia-story-notes-v1";
 
 /**
@@ -36,6 +42,28 @@ export function mergeFields(seedFields, saved) {
 }
 
 /**
+ * Replace an old default character blurb with the current seed.
+ * A field the user changed is left alone.
+ *
+ * @param {Record<string, string>} seedFields
+ * @param {Record<string, string>} fields
+ * @param {number} version
+ * @returns {Record<string, string>}
+ */
+export function upgradeCharacterDefaults(seedFields, fields, version) {
+  if (version >= CONTENT_VERSION) {
+    return fields;
+  }
+  const next = { ...fields };
+  for (const id of CHARACTER_FIELD_IDS) {
+    if (next[id] === PREVIOUS_CHARACTER_BODIES[id]) {
+      next[id] = seedFields[id];
+    }
+  }
+  return next;
+}
+
+/**
  * @param {Pick<Storage, "getItem" | "setItem" | "removeItem">} storage
  */
 export function createNotesStore(storage) {
@@ -52,7 +80,13 @@ export function createNotesStore(storage) {
       try {
         const parsed = JSON.parse(raw);
         const fields = parsed && typeof parsed === "object" ? parsed.fields : null;
-        return mergeFields(seedFields, fields);
+        const version = parsed && typeof parsed.contentVersion === "number" ? parsed.contentVersion : 1;
+        const merged = mergeFields(seedFields, fields);
+        const upgraded = upgradeCharacterDefaults(seedFields, merged, version);
+        if (version < CONTENT_VERSION) {
+          this.save(upgraded);
+        }
+        return upgraded;
       } catch {
         return { ...seedFields };
       }
@@ -67,6 +101,7 @@ export function createNotesStore(storage) {
       }
       const payload = {
         savedAt: new Date().toISOString(),
+        contentVersion: CONTENT_VERSION,
         fields,
       };
       storage.setItem(STORAGE_KEY, JSON.stringify(payload));
