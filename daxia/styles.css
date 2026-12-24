@@ -35,7 +35,7 @@ body {
 .page {
   width: min(46rem, calc(100% - 2rem));
   margin: 0 auto;
-  padding: 2.2rem 0 var(--toolbar-space, 9rem);
+  padding: 2.2rem 0 3rem;
 }
 
 .masthead {
@@ -154,70 +154,20 @@ nav a:focus-visible {
   border-left-color: var(--cinnabar);
 }
 
-.note-card label {
+.note-card h3 {
   display: block;
-  margin-bottom: 0.35rem;
+  margin: 0 0 0.35rem;
   color: var(--cinnabar-deep);
   font-size: 1.05rem;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
 
-textarea {
-  display: block;
-  width: 100%;
-  min-height: 4.5rem;
-  padding: 0.15rem 0 0.35rem;
-  border: 0;
-  border-bottom: 1px solid transparent;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
+.note-text {
+  margin: 0;
+  white-space: pre-wrap;
   font-size: 1.02rem;
   line-height: 1.9;
-  overflow: hidden;
-  resize: none;
-}
-
-textarea:focus {
-  outline: none;
-  border-bottom-color: var(--gold);
-  background: rgba(255, 252, 245, 0.7);
-}
-
-.toolbar {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 3;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  align-items: center;
-  padding: 0.75rem max(1rem, calc((100% - 46rem) / 2));
-  background: rgba(36, 28, 20, 0.94);
-  color: #f6efe2;
-}
-
-button {
-  font: inherit;
-  padding: 0.42rem 0.95rem;
-  border: 1px solid #f0e2cc;
-  background: #f6efe2;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-button.ghost {
-  background: transparent;
-  color: #f6efe2;
-}
-
-#save-status {
-  margin: 0;
-  color: #e7dcc8;
-  flex: 1 1 12rem;
 }
 
 .knowledge-graph {
@@ -337,16 +287,7 @@ button.ghost {
     align-items: flex-start;
   }
 
-  .toolbar {
-    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
-  }
-
-  #save-status {
-    flex-basis: 100%;
-    font-size: 0.86rem;
-  }
-
-  textarea {
+  .note-text {
     font-size: 1rem;
   }
 }
