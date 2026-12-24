@@ -16,6 +16,13 @@ function setStatus(text) {
   if (statusEl) statusEl.textContent = text;
 }
 
+function syncToolbarSpace() {
+  const toolbar = document.querySelector(".toolbar");
+  if (!toolbar) return;
+  const space = Math.ceil(toolbar.getBoundingClientRect().height + 28);
+  document.documentElement.style.setProperty("--toolbar-space", `${space}px`);
+}
+
 function collectFields() {
   /** @type {Record<string, string>} */
   const fields = {};
@@ -105,3 +112,5 @@ resetBtn.addEventListener("click", () => {
 
 render();
 setStatus("尚未改动，或已载入上次保存的文字。");
+syncToolbarSpace();
+window.addEventListener("resize", syncToolbarSpace);

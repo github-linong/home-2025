@@ -21,6 +21,7 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-bottom: var(--toolbar-space, 9rem);
 }
 
 body {
@@ -34,7 +35,7 @@ body {
 .page {
   width: min(46rem, calc(100% - 2rem));
   margin: 0 auto;
-  padding: 2.2rem 0 8.5rem;
+  padding: 2.2rem 0 var(--toolbar-space, 9rem);
 }
 
 .masthead {
