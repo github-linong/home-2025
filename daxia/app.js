@@ -1,3 +1,5 @@
+import { CHARACTER_GRAPH, STORY_GRAPH, TIMELINE, VISUALS } from "./atlas.js";
+import { renderGraph } from "./graph.js";
 import { PAGE_INTRO, PAGE_TITLE, SECTIONS, seedFields } from "./seed.js";
 import { createNotesStore } from "./store.js";
 
@@ -94,7 +96,93 @@ function render() {
     mainEl.append(block);
   }
 
+  renderAtlas();
   fillFields(store.load(seed));
+}
+
+function addNav(id, title) {
+  const link = document.createElement("a");
+  link.href = `#${id}`;
+  link.textContent = title;
+  navEl.append(link);
+}
+
+function makeSection(id, title, kicker) {
+  addNav(id, title);
+  const block = document.createElement("section");
+  block.id = id;
+  block.className = "note-section";
+  const label = document.createElement("p");
+  label.className = "section-kicker";
+  label.textContent = kicker;
+  const heading = document.createElement("h2");
+  heading.textContent = title;
+  block.append(label, heading);
+  mainEl.append(block);
+  return block;
+}
+
+function addNote(block, id, title) {
+  const card = document.createElement("article");
+  card.className = "note-card";
+  const label = document.createElement("label");
+  label.htmlFor = `field-${id}`;
+  label.textContent = title;
+  const area = document.createElement("textarea");
+  area.id = `field-${id}`;
+  area.dataset.field = id;
+  area.rows = 4;
+  area.spellcheck = false;
+  area.addEventListener("input", () => fitTextarea(area));
+  card.append(label, area);
+  block.append(card);
+}
+
+function renderAtlas() {
+  const relations = makeSection("relations", "人物关系", "关系图");
+  relations.append(renderGraph(CHARACTER_GRAPH));
+  addNote(relations, "relations-note", "关系说明");
+
+  const story = makeSection("story-graph", "故事关系", "全篇关系");
+  story.append(renderGraph(STORY_GRAPH));
+  addNote(story, "story-graph-note", "关系说明");
+
+  const timeline = makeSection("timeline", "时间线", "先后");
+  const list = document.createElement("ol");
+  list.className = "timeline";
+  for (const item of TIMELINE) {
+    const row = document.createElement("li");
+    const when = document.createElement("strong");
+    when.textContent = item.when;
+    const state = document.createElement("span");
+    state.className = "timeline-state";
+    state.textContent = item.state;
+    const what = document.createElement("p");
+    what.textContent = item.what;
+    row.append(when, state, what);
+    list.append(row);
+  }
+  timeline.append(list);
+
+  const synopsis = makeSection("synopsis", "梗概", "全篇");
+  addNote(synopsis, "synopsis", "剧情梗概");
+
+  const visual = makeSection("visuals", "形象参考", "草图");
+  addNote(visual, "visual-note", "使用说明");
+  const gallery = document.createElement("div");
+  gallery.className = "visual-grid";
+  for (const item of VISUALS) {
+    const figure = document.createElement("figure");
+    const image = document.createElement("img");
+    image.src = item.src;
+    image.alt = item.title;
+    image.loading = "lazy";
+    const caption = document.createElement("figcaption");
+    caption.textContent = `${item.title}。${item.note}`;
+    figure.append(image, caption);
+    gallery.append(figure);
+  }
+  visual.append(gallery);
 }
 
 saveBtn.addEventListener("click", () => {

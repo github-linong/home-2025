@@ -1,3 +1,5 @@
+import { SYNOPSIS } from "./atlas.js";
+
 /**
  * Initial notes for the 《大侠》 reference page.
  * Text is taken only from confirmed decisions, the V1.0 bible, the current
@@ -296,10 +298,20 @@ export const PREVIOUS_CHARACTER_BODIES = {
   ].join("\n\n"),
 };
 
+export const ATLAS_FIELDS = {
+  "relations-note":
+    "实线是已确认关系。虚线是未定：孙长义与赵长安童年相处到什么程度，以及孙长义与陆大侠是否见过面。路过侠客与陆大侠目前没有直接关联。",
+  "story-graph-note":
+    "故事图只连接已确认的人物、地点和前史骨架。前史先不关联陆大侠，这条边标为未定且当前不成立为情节。孙长义在赵长安十岁时是否已死，仍未定。",
+  synopsis: SYNOPSIS,
+  "visual-note":
+    "这些图是后来做形象参考用的草图。除路过侠客的深色布袍和佩剑来自现行第一集外，各人外貌都还没有写成定稿。图不能当成已确认长相。",
+};
+
 /** @returns {Record<string, string>} */
 export function seedFields() {
   /** @type {Record<string, string>} */
-  const fields = {};
+  const fields = { ...ATLAS_FIELDS };
   for (const section of SECTIONS) {
     for (const item of section.items) {
       fields[item.id] = item.body;
