@@ -55,10 +55,15 @@ function render() {
     const block = document.createElement("section");
     block.id = section.id;
     block.className = "note-section";
+    if (section.id === "undecided") block.dataset.tone = "open";
+
+    const kicker = document.createElement("p");
+    kicker.className = "section-kicker";
+    kicker.textContent = section.id === "undecided" ? "尚待落笔" : "资料分卷";
 
     const heading = document.createElement("h2");
     heading.textContent = section.title;
-    block.append(heading);
+    block.append(kicker, heading);
 
     for (const item of section.items) {
       const card = document.createElement("article");
