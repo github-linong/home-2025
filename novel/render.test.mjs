@@ -7,7 +7,7 @@ import { buildPageHtml } from "./build.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
-assert.equal(renderInline("剑**攻高**，`防低`"), "剑<strong>攻高</strong>，<code>防低</code>");
+assert.equal(renderInline("剑**锋利**，`剑鞘`"), "剑<strong>锋利</strong>，<code>剑鞘</code>");
 assert.equal(renderInline("<script>"), "&lt;script&gt;");
 
 const sample = `# 标题
